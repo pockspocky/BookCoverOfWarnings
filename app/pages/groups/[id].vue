@@ -8,6 +8,7 @@
         <NuxtLink :to="`/graph?node=group:${group.id}`" class="border border-panel-border px-3 py-1.5 text-sm">Graph</NuxtLink>
         <button v-if="auth.isAdmin" class="border border-panel-border px-3 py-1.5 text-sm" type="button" @click="showEdit = !showEdit">Edit</button>
         <button v-if="auth.isAdmin && group.status !== 'archived'" class="border border-panel-border px-3 py-1.5 text-sm" type="button" @click="askArchive">Archive</button>
+        <button v-if="auth.isAdmin" class="border border-red-400 px-3 py-1.5 text-sm text-red-300" type="button" @click="askDelete">Delete</button>
       </PageHeader>
       <form v-if="auth.isAdmin && showEdit" class="mb-6 border border-panel-border bg-panel p-4" @submit.prevent="askSave">
         <h2 class="mb-3 font-semibold">Edit group</h2>
@@ -133,10 +134,11 @@ const endTarget = ref('')
 const showEdit = ref(false)
 const draft = reactive({ name: '', description: '' })
 const editError = ref('')
-const dialog = reactive({ open: false, title: '', message: '', confirmLabel: 'Confirm', action: '' as 'join' | 'propose' | 'end' | 'save' | 'archive' })
+const dialog = reactive({ open: false, title: '', message: '', confirmLabel: 'Confirm', action: '' as 'join' | 'propose' | 'end' | 'save' | 'archive' | 'delete' })
 const saving = ref(false)
+const allowLeave = ref(false)
 const editDirty = computed(() => Boolean(showEdit.value && group.value) && (draft.name !== group.value?.name || draft.description !== group.value?.description))
-const dirty = computed(() => editDirty.value || Boolean(proposal.studentId || proposal.roleName || proposal.startDate || proposal.endDate) || Object.values(endDates).some((value) => value !== today()))
+const dirty = computed(() => !allowLeave.value && (editDirty.value || Boolean(proposal.studentId || proposal.roleName || proposal.startDate || proposal.endDate) || Object.values(endDates).some((value) => value !== today())))
 useUnsavedGuard(dirty)
 
 function today() {
@@ -206,6 +208,14 @@ function askArchive() {
   dialog.open = true
 }
 
+function askDelete() {
+  dialog.action = 'delete'
+  dialog.title = 'Delete this group permanently?'
+  dialog.message = 'This removes the group and its membership rows. Relationships that use this group must be deleted first. Students stay in the directory.'
+  dialog.confirmLabel = 'Delete group'
+  dialog.open = true
+}
+
 function askEnd(memberId: string) {
   formError.value = ''
   if (!endDates[memberId]) {
@@ -231,6 +241,7 @@ async function confirmDialog() {
     if (action === 'end') await endMembership()
     if (action === 'save') await saveGroup()
     if (action === 'archive') await archiveGroup()
+    if (action === 'delete') await removeGroup()
   } finally {
     saving.value = false
   }
@@ -259,6 +270,19 @@ async function archiveGroup() {
     await $api.admin.patchGroup(group.value.id, { status: 'archived' })
     toasts.push('Group archived.', 'success')
     await load()
+  } catch (err) {
+    editError.value = errorMessage(err)
+    toasts.push(editError.value, 'error')
+  }
+}
+
+async function removeGroup() {
+  if (!group.value) return
+  try {
+    await $api.admin.deleteGroup(group.value.id)
+    toasts.push('Group deleted. Membership rows for this group were removed.', 'success')
+    allowLeave.value = true
+    await navigateTo('/groups')
   } catch (err) {
     editError.value = errorMessage(err)
     toasts.push(editError.value, 'error')

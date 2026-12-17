@@ -71,6 +71,7 @@ npm run preview
 - Private self-description is absent from directory pages, search, graph payloads, admin review, audit, and logs.
 - Account-to-student matching is a roster import or an explicit correction, not a guess from similar names.
 - Archiving a trait removes the trait-evidence link and keeps the evidence.
+- An administrator can permanently delete one student, relationship, group, trait, or evidence record. Existing archive actions stay. Deleting one of those records does not delete the others when they can still stand on their own.
 
 ## Documentation
 

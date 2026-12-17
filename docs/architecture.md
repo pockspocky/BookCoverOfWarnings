@@ -28,7 +28,7 @@ SSR is off. The browser session is the API's httpOnly cookie. The page keeps onl
 
 ## Extension
 
-A new publishable type is a code module under `server/src/modules`. The module declares its Zod proposal, which operations each role may submit, the students who must consent, the sensitive keys to strip, and the `publish` / `correct` / `archive` steps that run in one database transaction. Search projection is whatever public columns that module marks as searchable.
+A new publishable type is a code module under `server/src/modules`. The module declares its Zod proposal, which operations each role may submit, the students who must consent, the sensitive keys to strip, and the `publish` / `correct` / `archive` steps that run in one database transaction. Search projection is whatever public columns that module marks as searchable. Permanent deletion of a student, relationship, group, trait, or evidence record is a separate administrator route and does not replace archive.
 
 `entity_type` is text in Postgres. Unknown types are rejected in validation. Trait categories, relationship types, and group roles stay administrator-managed vocabulary and do not require a new table.
 

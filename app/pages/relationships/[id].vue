@@ -8,6 +8,7 @@
         <NuxtLink :to="`/graph?focus=${record.sourceType}:${record.sourceId}`" class="border border-panel-border px-3 py-1.5 text-sm">Graph</NuxtLink>
         <button v-if="auth.isAdmin" class="border border-panel-border px-3 py-1.5 text-sm" type="button" @click="showEdit = !showEdit">Edit</button>
         <button v-if="auth.isAdmin && record.status !== 'archived'" class="border border-panel-border px-3 py-1.5 text-sm" type="button" @click="askArchive">Archive</button>
+        <button v-if="auth.isAdmin" class="border border-red-400 px-3 py-1.5 text-sm text-red-300" type="button" @click="askDelete">Delete</button>
       </PageHeader>
       <form v-if="auth.isAdmin && showEdit" class="mb-6 grid gap-2 border border-panel-border bg-panel p-4 md:grid-cols-2" @submit.prevent="askSave">
         <h2 class="font-semibold md:col-span-2">Edit this direction</h2>
@@ -78,13 +79,14 @@ const comment = ref('')
 const showEdit = ref(false)
 const draft = reactive({ generalComment: '', startDate: '', endDate: '', status: 'active' as RelationshipStatus })
 const editError = ref('')
-const dialog = reactive({ open: false, title: '', message: '', confirmLabel: 'Confirm', action: '' as 'save' | 'archive' })
+const dialog = reactive({ open: false, title: '', message: '', confirmLabel: 'Confirm', action: '' as 'save' | 'archive' | 'delete' })
 const saving = ref(false)
+const allowLeave = ref(false)
 const editDirty = computed(() => {
   if (!record.value || !showEdit.value) return false
   return draft.generalComment !== record.value.generalComment || draft.startDate !== (record.value.startDate || '') || draft.endDate !== (record.value.endDate || '') || draft.status !== record.value.status
 })
-useUnsavedGuard(editDirty)
+useUnsavedGuard(computed(() => !allowLeave.value && editDirty.value))
 
 function href(type: string, id: string) {
   return type === 'student' ? `/students/${id}` : `/groups/${id}`
@@ -121,6 +123,14 @@ function askArchive() {
   dialog.open = true
 }
 
+function askDelete() {
+  dialog.action = 'delete'
+  dialog.title = 'Delete this relationship permanently?'
+  dialog.message = 'This removes this relationship only. A mirrored record stays until it is deleted separately.'
+  dialog.confirmLabel = 'Delete relationship'
+  dialog.open = true
+}
+
 async function confirmDialog() {
   const action = dialog.action
   dialog.open = false
@@ -129,6 +139,7 @@ async function confirmDialog() {
   try {
     if (action === 'save') await save()
     if (action === 'archive') await archive()
+    if (action === 'delete') await remove()
   } finally {
     saving.value = false
   }
@@ -159,6 +170,19 @@ async function archive() {
     await $api.admin.archiveRelationship(record.value.id)
     toasts.push('Relationship archived.', 'success')
     await load()
+  } catch (err) {
+    editError.value = errorMessage(err)
+    toasts.push(editError.value, 'error')
+  }
+}
+
+async function remove() {
+  if (!record.value) return
+  try {
+    await $api.admin.deleteRelationship(record.value.id)
+    toasts.push('Relationship deleted. A mirror, if any, was kept.', 'success')
+    allowLeave.value = true
+    await navigateTo('/relationships')
   } catch (err) {
     editError.value = errorMessage(err)
     toasts.push(editError.value, 'error')

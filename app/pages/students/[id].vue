@@ -8,6 +8,7 @@
         <button class="border border-accent px-3 py-1.5 text-sm text-accent" type="button" @click="showCorrection = true">Request correction</button>
         <button v-if="auth.isAdmin" class="border border-panel-border px-3 py-1.5 text-sm" type="button" @click="showEdit = !showEdit">Edit</button>
         <button v-if="auth.isAdmin && !student.archivedAt" class="border border-panel-border px-3 py-1.5 text-sm" type="button" @click="askArchive">Archive</button>
+        <button v-if="auth.isAdmin" class="border border-red-400 px-3 py-1.5 text-sm text-red-300" type="button" @click="askDelete">Delete</button>
       </PageHeader>
       <form v-if="auth.isAdmin && showEdit" class="mb-6 border border-panel-border bg-panel p-4" @submit.prevent="askSave">
         <h2 class="mb-3 font-semibold">Edit record</h2>
@@ -93,10 +94,11 @@ const correction = ref('')
 const showEdit = ref(false)
 const draft = reactive({ displayName: '', graduationYear: 0, generalComment: '' })
 const editError = ref('')
-const dialog = reactive({ open: false, title: '', message: '', confirmLabel: 'Confirm', action: '' as 'save' | 'archive' })
+const dialog = reactive({ open: false, title: '', message: '', confirmLabel: 'Confirm', action: '' as 'save' | 'archive' | 'delete' })
 const saving = ref(false)
+const allowLeave = ref(false)
 const editDirty = computed(() => Boolean(student.value) && showEdit.value && (draft.displayName !== student.value?.displayName || draft.generalComment !== student.value?.generalComment || draft.graduationYear !== student.value?.graduationYear))
-useUnsavedGuard(editDirty)
+useUnsavedGuard(computed(() => !allowLeave.value && editDirty.value))
 
 function fillDraft() {
   if (!student.value) return
@@ -135,6 +137,14 @@ function askArchive() {
   dialog.open = true
 }
 
+function askDelete() {
+  dialog.action = 'delete'
+  dialog.title = 'Delete this student permanently?'
+  dialog.message = 'This removes the student record, private profile, roster link, and memberships. Traits and relationships that still use this student must be deleted first. The login account is kept and unmatched.'
+  dialog.confirmLabel = 'Delete student'
+  dialog.open = true
+}
+
 async function confirmDialog() {
   const action = dialog.action
   dialog.open = false
@@ -143,6 +153,7 @@ async function confirmDialog() {
   try {
     if (action === 'save') await save()
     if (action === 'archive') await archive()
+    if (action === 'delete') await remove()
   } finally {
     saving.value = false
   }
@@ -167,6 +178,19 @@ async function archive() {
     await $api.admin.archiveStudent(student.value.id)
     toasts.push('Student archived.', 'success')
     await load()
+  } catch (err) {
+    editError.value = errorMessage(err)
+    toasts.push(editError.value, 'error')
+  }
+}
+
+async function remove() {
+  if (!student.value) return
+  try {
+    await $api.admin.deleteStudent(student.value.id)
+    toasts.push('Student deleted.', 'success')
+    allowLeave.value = true
+    await navigateTo('/students')
   } catch (err) {
     editError.value = errorMessage(err)
     toasts.push(editError.value, 'error')

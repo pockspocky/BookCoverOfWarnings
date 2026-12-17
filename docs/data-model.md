@@ -79,3 +79,7 @@ Consent: `subjectStudentId`, `scope`, `entityType`, `entityId` or `pendingSubmis
 `search_documents` stores entity type, id, title, subtitle, href, and public filter columns. Cross-filters such as group plus trait category, evidence reliability, and relationship endpoint use the public tables and then read those documents. They do not join private tables.
 
 Graph nodes are `{ id, type, label, graduationYear?, status? }` where `id` is `student:{uuid}` or `group:{uuid}`. Edges carry relationship id, type, status, and direction. Overview expands a bounded neighborhood from a few seeds. Neighbor expansion is one to three hops and is capped. Archived relationships are omitted.
+
+## Permanent deletion
+
+Administrators can permanently delete one student, relationship, group, trait, or evidence record. Archive routes stay as they are. A delete removes that record, its revisions, and its search row. It does not remove the other four record types when those can still stand on their own: shared evidence stays when a trait is deleted, citing traits stay when evidence is deleted, and a mirrored relationship stays when one direction is deleted. Deleting a student or a group returns a conflict while a relationship still names that endpoint. Deleting a student also returns a conflict while one of that student's traits remains. Membership rows, the private profile, and roster links that cannot exist without the deleted student or group are removed with it. A matched account is unmatched and kept.

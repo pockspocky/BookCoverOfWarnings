@@ -37,6 +37,7 @@ info:
     - An administrator can publish a relationship that names a student while subject consent is still missing. Publication does not create that consent.
     - Members receive `403`. Trait, evidence, and relationship creates from members stay on `POST /api/submissions`. Student creation is administrator-only.
     - Published removal is archive. Archiving a trait keeps shared evidence and version history. Ending a membership sets `endDate` and keeps the row.
+    - `DELETE /api/admin/students/{id}`, `/relationships/{id}`, `/groups/{id}`, `/traits/{id}`, and `/evidence/{id}` permanently remove that one record. Only an administrator can call them. A trait delete keeps shared evidence. An evidence delete keeps citing traits. A relationship delete keeps the other direction. A student or group delete returns `409` while a relationship still uses that endpoint, and a student delete also returns `409` while one of that student's traits remains. Membership rows that belong only to the deleted student or group are removed with it. Existing archive routes stay in place.
     - Request bodies for these routes do not include private self-description fields.
 servers:
   - url: "{apiBaseUrl}"
@@ -953,6 +954,24 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/Validation"
+    delete:
+      tags: [Admin]
+      description: Permanently deletes this evidence record, its attachment rows, and its trait links. Citing traits stay published. The archive route is unchanged.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Evidence deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedMutation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/admin/evidence/{id}/archive:
     post:
       tags: [Admin]
@@ -1033,6 +1052,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GroupMutation"
+    delete:
+      tags: [Admin]
+      description: Permanently deletes this group and membership rows that belong only to it. Returns 409 while a relationship still uses the group. Students stay. Setting status to archived on PATCH is unchanged.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Group deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedMutation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/admin/categories:
     post:
       tags: [Admin]
@@ -1250,6 +1289,26 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Validation"
+    delete:
+      tags: [Admin]
+      description: Permanently deletes this student, the private profile, roster links, and memberships. The login account is kept and unmatched. Returns 409 while a trait of this student or a relationship using this student still exists. The archive route is unchanged.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Student deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedMutation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/admin/students/{id}/archive:
     post:
       tags: [Admin]
@@ -1342,6 +1401,25 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Validation"
+  /api/admin/relationships/{id}:
+    delete:
+      tags: [Admin]
+      description: Permanently deletes this relationship id. A mirrored relationship is a different id and stays until deleted on its own. The archive route is unchanged.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Relationship deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedMutation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/admin/relationships/{id}/archive:
     post:
       tags: [Admin]
@@ -1418,6 +1496,24 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Validation"
+    delete:
+      tags: [Admin]
+      description: Permanently deletes this trait and its trait-evidence links. Shared evidence rows are not deleted. The archive route is unchanged.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Trait deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedMutation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/admin/traits/{id}/archive:
     post:
       tags: [Admin]
@@ -2098,6 +2194,17 @@ components:
       required: [data, message]
       properties:
         data: { $ref: "#/components/schemas/UserAccount" }
+        message: { type: string }
+    DeletedMutation:
+      type: object
+      required: [data, message]
+      properties:
+        data:
+          type: object
+          required: [id, deleted]
+          properties:
+            id: { type: string, format: uuid }
+            deleted: { type: boolean, const: true }
         message: { type: string }
     IdMutation:
       type: object

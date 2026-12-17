@@ -8,9 +8,11 @@ import { markAmbientTransaction } from '../src/db/tx'
 import {
   accounts,
   auditEvents,
+  consentGrants,
   evidence,
   evidenceAttachments,
   fieldDefinitions,
+  groups,
   privateAttributeValues,
   relationshipTypes,
   rosterMappings,
@@ -24,7 +26,8 @@ import {
   submissions,
   traitCategories,
   traitEvidence,
-  traits
+  traits,
+  uploadTickets
 } from '../src/db/schema'
 import { ANONYMOUS_ACCOUNT_EMAIL } from '../../lib/auth/anonymous'
 import { UnconfiguredIdentityProvider } from '../src/auth/identity'
@@ -1566,6 +1569,215 @@ describe('API workflows', () => {
       expect(serialized).not.toContain('sexual')
       expect(serialized).not.toContain('feed-admin@northbridge.test')
       expect(serialized).not.toContain('changedBy')
+    })
+  })
+
+  it('permanently deletes each directory record for administrators only and leaves the others in place', async () => {
+    await inTx(async () => {
+      await insertAccount('delete-member@northbridge.test', 'member', null)
+      const adminId = await insertAccount('delete-admin@northbridge.test', 'administrator', null)
+      const member = await login('delete-member@northbridge.test')
+      const admin = await login('delete-admin@northbridge.test')
+
+      const studentResponse = await app.request('/api/admin/students', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ displayName: 'Delete Student', graduationYear: 2026, generalComment: 'delete-student-marker' })
+      })
+      const studentBody = await studentResponse.json() as { data: { id: string } }
+      expect(studentResponse.status).toBe(200)
+      const studentId = studentBody.data.id
+      await db.update(accounts).set({ matchedStudentId: studentId, matchStatus: 'verified' }).where(eq(accounts.id, adminId))
+      await db.insert(studentPrivateProfiles).values({
+        studentId,
+        sexualityPreset: 'other',
+        sexualityCustom: 'delete-private-marker',
+        updatedAt: new Date()
+      })
+      await db.insert(rosterMappings).values({
+        id: crypto.randomUUID(),
+        email: 'delete-admin@northbridge.test',
+        studentId,
+        createdAt: new Date()
+      })
+      await db.insert(consentGrants).values({
+        id: crypto.randomUUID(),
+        subjectStudentId: studentId,
+        scope: 'publish:student',
+        entityType: 'student',
+        entityId: studentId,
+        pendingSubmissionId: null,
+        grantedAt: new Date(),
+        revokedAt: null,
+        status: 'granted'
+      })
+
+      const category = await app.request('/api/admin/categories', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ name: 'Delete Category', description: 'Category' })
+      })
+      const categoryId = (await category.json() as { data: { id: string } }).data.id
+      const evidenceResponse = await app.request('/api/admin/evidence', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ summary: 'delete-evidence-marker', evidenceDate: '2026-02-02', urls: ['https://records.example.test/delete'] })
+      })
+      const evidenceId = (await evidenceResponse.json() as { data: { id: string } }).data.id
+      const upload = await app.request(`/api/evidence/${evidenceId}/attachments/authorize`, {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ fileName: 'delete-file.pdf', contentType: 'application/pdf', sizeBytes: 40 })
+      })
+      expect(upload.status).toBe(200)
+      const firstTrait = await app.request('/api/admin/traits', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ studentId, categoryId, title: 'Delete Trait One', description: 'delete-trait-one', evidenceIds: [evidenceId] })
+      })
+      const traitOneId = (await firstTrait.json() as { data: { id: string } }).data.id
+      const secondTrait = await app.request('/api/admin/traits', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ studentId, categoryId, title: 'Delete Trait Two', description: 'delete-trait-two', evidenceIds: [evidenceId] })
+      })
+      const traitTwoBody = await secondTrait.json() as { data: { id: string; currentVersion: number } }
+      const traitTwoId = traitTwoBody.data.id
+      const group = await app.request('/api/admin/groups', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ name: 'Delete Group', description: 'delete-group-marker' })
+      })
+      const groupId = (await group.json() as { data: { id: string } }).data.id
+      const membership = await app.request('/api/admin/memberships', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ groupId, studentId, roleName: 'Delete Role', startDate: '2026-01-01', endDate: null })
+      })
+      expect(membership.status).toBe(200)
+      const mirrored = await app.request('/api/admin/relationships', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({
+          sourceType: 'student',
+          sourceId: studentId,
+          targetType: 'group',
+          targetId: groupId,
+          relationshipTypeName: 'Delete Link',
+          generalComment: 'delete-relationship-marker',
+          createMirroredRelationship: true
+        })
+      })
+      const mirroredBody = await mirrored.json() as { data: Array<{ id: string }> }
+      expect(mirrored.status, JSON.stringify(mirroredBody)).toBe(200)
+      const forwardId = mirroredBody.data[0]?.id
+      const reverseId = mirroredBody.data[1]?.id
+      if (!forwardId || !reverseId || forwardId === reverseId) throw new Error('Mirrored relationships were not created.')
+
+      const correction = await app.request('/api/submissions', {
+        method: 'POST',
+        headers: auth(member.token),
+        body: JSON.stringify({
+          entityType: 'trait',
+          operation: 'correction',
+          targetEntityId: traitTwoId,
+          baseVersion: traitTwoBody.data.currentVersion,
+          proposedData: { description: 'queued-delete-marker' }
+        })
+      })
+      expect(correction.status).toBe(200)
+
+      for (const path of [
+        `/api/admin/students/${studentId}`,
+        `/api/admin/relationships/${forwardId}`,
+        `/api/admin/groups/${groupId}`,
+        `/api/admin/traits/${traitOneId}`,
+        `/api/admin/evidence/${evidenceId}`
+      ]) {
+        const anonymous = await app.request(path, { method: 'DELETE' })
+        expect(anonymous.status).toBe(401)
+        const forbidden = await app.request(path, { method: 'DELETE', headers: auth(member.token) })
+        expect(forbidden.status).toBe(403)
+      }
+
+      const blockedStudent = await app.request(`/api/admin/students/${studentId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(blockedStudent.status).toBe(409)
+      const blockedGroup = await app.request(`/api/admin/groups/${groupId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(blockedGroup.status).toBe(409)
+      expect(await db.select({ id: students.id }).from(students).where(eq(students.id, studentId))).toHaveLength(1)
+      expect(await db.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId))).toHaveLength(1)
+
+      const deletedTrait = await app.request(`/api/admin/traits/${traitOneId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(deletedTrait.status).toBe(200)
+      expect(await db.select({ id: traits.id }).from(traits).where(eq(traits.id, traitOneId))).toHaveLength(0)
+      expect(await db.select({ id: traits.id }).from(traits).where(eq(traits.id, traitTwoId))).toHaveLength(1)
+      expect(await db.select({ id: evidence.id }).from(evidence).where(eq(evidence.id, evidenceId))).toHaveLength(1)
+      const remainingLinks = await db.select({ traitId: traitEvidence.traitId }).from(traitEvidence).where(eq(traitEvidence.evidenceId, evidenceId))
+      expect(remainingLinks.map((row) => row.traitId)).toEqual([traitTwoId])
+
+      const deletedEvidence = await app.request(`/api/admin/evidence/${evidenceId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(deletedEvidence.status).toBe(200)
+      expect(await db.select({ id: evidence.id }).from(evidence).where(eq(evidence.id, evidenceId))).toHaveLength(0)
+      expect(await db.select({ id: evidenceAttachments.id }).from(evidenceAttachments).where(eq(evidenceAttachments.evidenceId, evidenceId))).toHaveLength(0)
+      expect(await db.select({ id: uploadTickets.id }).from(uploadTickets).where(eq(uploadTickets.evidenceId, evidenceId))).toHaveLength(0)
+      expect(await db.select({ id: traits.id }).from(traits).where(eq(traits.id, traitTwoId))).toHaveLength(1)
+      expect(await db.select({ id: traitEvidence.id }).from(traitEvidence).where(eq(traitEvidence.traitId, traitTwoId))).toHaveLength(0)
+
+      const stillBlocked = await app.request(`/api/admin/students/${studentId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(stillBlocked.status).toBe(409)
+
+      const deletedTraitTwo = await app.request(`/api/admin/traits/${traitTwoId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(deletedTraitTwo.status).toBe(200)
+      expect(await db.select({ id: submissions.id }).from(submissions).where(eq(submissions.targetEntityId, traitTwoId))).toHaveLength(0)
+      const traitRevisions = await db.select({ newValues: recordRevisions.newValues }).from(recordRevisions).where(eq(recordRevisions.entityId, traitTwoId))
+      expect(JSON.stringify(traitRevisions)).not.toContain('delete-trait-two')
+      expect(await db.select({ entityId: searchDocuments.entityId }).from(searchDocuments).where(eq(searchDocuments.entityId, traitTwoId))).toHaveLength(0)
+
+      const deletedForward = await app.request(`/api/admin/relationships/${forwardId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(deletedForward.status).toBe(200)
+      expect(await db.select({ id: relationships.id }).from(relationships).where(eq(relationships.id, reverseId))).toHaveLength(1)
+      const stillBlockedByMirror = await app.request(`/api/admin/groups/${groupId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(stillBlockedByMirror.status).toBe(409)
+      const deletedReverse = await app.request(`/api/admin/relationships/${reverseId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(deletedReverse.status).toBe(200)
+
+      const deletedGroup = await app.request(`/api/admin/groups/${groupId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(deletedGroup.status).toBe(200)
+      expect(await db.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId))).toHaveLength(0)
+      expect(await db.select({ id: groupMemberships.id }).from(groupMemberships).where(eq(groupMemberships.groupId, groupId))).toHaveLength(0)
+      expect(await db.select({ id: students.id }).from(students).where(eq(students.id, studentId))).toHaveLength(1)
+
+      const deletedStudent = await app.request(`/api/admin/students/${studentId}`, { method: 'DELETE', headers: auth(admin.token) })
+      const deletedStudentBody = await deletedStudent.json() as { data: { id: string; deleted: boolean } }
+      expect(deletedStudent.status).toBe(200)
+      expect(deletedStudentBody.data).toEqual({ id: studentId, deleted: true })
+      expect(await db.select({ id: students.id }).from(students).where(eq(students.id, studentId))).toHaveLength(0)
+      expect(await db.select({ studentId: studentPrivateProfiles.studentId }).from(studentPrivateProfiles).where(eq(studentPrivateProfiles.studentId, studentId))).toHaveLength(0)
+      expect(await db.select({ id: rosterMappings.id }).from(rosterMappings).where(eq(rosterMappings.studentId, studentId))).toHaveLength(0)
+      expect(await db.select({ id: consentGrants.id }).from(consentGrants).where(eq(consentGrants.subjectStudentId, studentId))).toHaveLength(0)
+      const account = await db.select({ id: accounts.id, matchedStudentId: accounts.matchedStudentId, role: accounts.role }).from(accounts).where(eq(accounts.id, adminId))
+      expect(account).toEqual([{ id: adminId, matchedStudentId: null, role: 'administrator' }])
+      const studentRevisions = await db.select({ newValues: recordRevisions.newValues }).from(recordRevisions).where(eq(recordRevisions.entityId, studentId))
+      expect(JSON.stringify(studentRevisions)).not.toContain('delete-student-marker')
+      const audits = await db.select({ action: auditEvents.action, entityId: auditEvents.entityId }).from(auditEvents).where(eq(auditEvents.entityId, studentId))
+      expect(audits.some((row) => row.action === 'delete')).toBe(true)
+      expect(JSON.stringify(audits)).not.toContain('delete-student-marker')
+      const missing = await app.request(`/api/admin/students/${studentId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(missing.status).toBe(404)
+
+      const archivedStudent = await app.request('/api/admin/students', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ displayName: 'Still Archived', graduationYear: 2027, generalComment: '' })
+      })
+      const archivedId = (await archivedStudent.json() as { data: { id: string } }).data.id
+      const archive = await app.request(`/api/admin/students/${archivedId}/archive`, { method: 'POST', headers: auth(admin.token) })
+      expect(archive.status).toBe(200)
+      const archivedRow = await db.select({ id: students.id, archivedAt: students.archivedAt }).from(students).where(eq(students.id, archivedId))
+      expect(archivedRow[0]?.archivedAt).toBeTruthy()
+      const removedArchive = await app.request(`/api/admin/students/${archivedId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(removedArchive.status).toBe(200)
+      expect(await db.select({ id: students.id }).from(students).where(eq(students.id, archivedId))).toHaveLength(0)
     })
   })
 })
