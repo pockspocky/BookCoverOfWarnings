@@ -8,6 +8,7 @@
         <StatusBadge :label="record.status" :tone="record.status === 'active' ? 'good' : 'muted'" />
         <button v-if="auth.isAdmin" class="border border-panel-border px-3 py-1.5 text-sm" type="button" @click="showEdit = !showEdit">Edit</button>
         <button v-if="auth.isAdmin && record.status === 'active'" class="border border-panel-border px-3 py-1.5 text-sm" type="button" @click="askArchive">Archive</button>
+        <button v-if="auth.isAdmin" class="border border-red-400 px-3 py-1.5 text-sm text-red-300" type="button" @click="askDelete">Delete</button>
       </PageHeader>
       <div v-if="auth.isAdmin" class="mb-6 space-y-4">
         <form v-if="showEdit" class="grid gap-2 border border-panel-border bg-panel p-4 md:grid-cols-2" @submit.prevent="askEdit">
@@ -103,8 +104,9 @@ const record = ref<Awaited<ReturnType<typeof $api.evidence.get>> | null>(null)
 const showEdit = ref(false)
 const draft = reactive({ summary: '', evidenceDate: '', url: '', verificationStatus: 'pending' as VerificationStatus, reliability: '' })
 const formError = ref('')
-const dialog = reactive({ open: false, title: '', message: '', confirmLabel: 'Confirm', action: '' as 'edit' | 'archive' | 'verify' })
+const dialog = reactive({ open: false, title: '', message: '', confirmLabel: 'Confirm', action: '' as 'edit' | 'archive' | 'delete' | 'verify' })
 const saving = ref(false)
+const allowLeave = ref(false)
 const editDirty = computed(() => {
   if (!record.value) return false
   const url = record.value.urls[0] ?? ''
@@ -112,7 +114,7 @@ const editDirty = computed(() => {
   const details = showEdit.value && (draft.summary !== record.value.summary || draft.evidenceDate !== record.value.evidenceDate || draft.url !== url)
   return details || draft.verificationStatus !== record.value.verificationStatus || draft.reliability !== reliability
 })
-useUnsavedGuard(editDirty)
+useUnsavedGuard(computed(() => !allowLeave.value && editDirty.value))
 const uploadMeta = ref<{ fileName: string; contentType: string; sizeBytes: number } | null>(null)
 const ticket = ref<AttachmentUploadAuthorization | null>(null)
 
@@ -158,6 +160,14 @@ function askArchive() {
   dialog.open = true
 }
 
+function askDelete() {
+  dialog.action = 'delete'
+  dialog.title = 'Delete this evidence permanently?'
+  dialog.message = 'This removes the evidence record and its attachments. Traits that cited it stay published.'
+  dialog.confirmLabel = 'Delete evidence'
+  dialog.open = true
+}
+
 function askVerify() {
   dialog.action = 'verify'
   dialog.title = 'Save verification?'
@@ -174,6 +184,7 @@ async function confirmDialog() {
   try {
     if (action === 'edit') await saveDetails()
     if (action === 'archive') await archive()
+    if (action === 'delete') await remove()
     if (action === 'verify') await verify()
   } finally {
     saving.value = false
@@ -210,6 +221,20 @@ async function archive() {
     await $api.admin.archiveEvidence(record.value.id)
     toasts.push('Evidence archived.', 'success')
     await load()
+  } catch (err) {
+    formError.value = errorMessage(err)
+    toasts.push(formError.value, 'error')
+  }
+}
+
+async function remove() {
+  if (!record.value) return
+  formError.value = ''
+  try {
+    await $api.admin.deleteEvidence(record.value.id)
+    toasts.push('Evidence deleted. Citing traits remain.', 'success')
+    allowLeave.value = true
+    await navigateTo('/evidence')
   } catch (err) {
     formError.value = errorMessage(err)
     toasts.push(formError.value, 'error')

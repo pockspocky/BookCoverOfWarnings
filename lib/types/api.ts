@@ -128,6 +128,7 @@ export interface ApiClient {
     verifyEvidence(id: string, payload: VerifyEvidenceRequest): Promise<MutationResult<Evidence>>
     createGroup(payload: { name: string; description: string }): Promise<MutationResult<Group>>
     patchGroup(id: string, payload: Partial<Pick<Group, 'name' | 'description' | 'status'>> & { baseVersion?: number }): Promise<MutationResult<Group>>
+    deleteGroup(id: string): Promise<MutationResult<{ id: string; deleted: true }>>
     createCategory(payload: { name: string; description: string }): Promise<MutationResult<TraitCategory>>
     patchCategory(id: string, payload: Partial<Pick<TraitCategory, 'name' | 'description' | 'isActive'>>): Promise<MutationResult<TraitCategory>>
     createRelationshipType(payload: { name: string; description: string; category: string }): Promise<MutationResult<RelationshipType>>
@@ -135,9 +136,12 @@ export interface ApiClient {
     createGroupRole(payload: { name: string; description: string }): Promise<MutationResult<GroupRole>>
     patchGroupRole(id: string, payload: Partial<Pick<GroupRole, 'name' | 'description' | 'isActive'>>): Promise<MutationResult<GroupRole>>
     archiveTrait(id: string): Promise<MutationResult<{ id: string }>>
+    deleteTrait(id: string): Promise<MutationResult<{ id: string; deleted: true }>>
     correctProfileMatch(userId: string, payload: ProfileMatchCorrection): Promise<MutationResult<AuthUser['account']>>
     archiveStudent(id: string): Promise<MutationResult<{ id: string }>>
+    deleteStudent(id: string): Promise<MutationResult<{ id: string; deleted: true }>>
     archiveRelationship(id: string): Promise<MutationResult<{ id: string }>>
+    deleteRelationship(id: string): Promise<MutationResult<{ id: string; deleted: true }>>
     patchStudent(id: string, payload: { displayName?: string; graduationYear?: number; generalComment?: string; baseVersion?: number }): Promise<MutationResult<StudentDetail>>
     createStudent(payload: { displayName: string; graduationYear: number; generalComment?: string }): Promise<MutationResult<StudentDetail>>
     createTrait(payload: { studentId: string; title: string; categoryId: string; description?: string | null; evidenceIds?: string[] }): Promise<MutationResult<TraitDetail>>
@@ -146,6 +150,7 @@ export interface ApiClient {
     attachTraitEvidence(id: string, payload: { evidenceId: string }): Promise<MutationResult<TraitDetail>>
     patchEvidence(id: string, payload: { summary?: string; evidenceDate?: string; urls?: string[] }): Promise<MutationResult<Evidence>>
     archiveEvidence(id: string): Promise<MutationResult<{ id: string }>>
+    deleteEvidence(id: string): Promise<MutationResult<{ id: string; deleted: true }>>
     createMembership(payload: { groupId: string; studentId: string; roleId?: string; roleName?: string; startDate: string; endDate?: string | null }): Promise<MutationResult<GroupMembership>>
     patchMembership(id: string, payload: { endDate: string }): Promise<MutationResult<GroupMembership>>
     createRelationship(payload: CreateRelationshipPayload): Promise<MutationResult<RelationshipDetail | RelationshipDetail[]>>
