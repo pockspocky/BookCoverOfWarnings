@@ -42,7 +42,12 @@ function statusSql(status?: GraphStatusFilter) {
   return sql`${relationships.status} <> 'archived'`
 }
 
-function selectionSql(typeColumn: typeof relationships.sourceType, idColumn: typeof relationships.sourceId, studentIds: string[], groupIds: string[]) {
+function selectionSql(
+  typeColumn: typeof relationships.sourceType | typeof relationships.targetType,
+  idColumn: typeof relationships.sourceId | typeof relationships.targetId,
+  studentIds: string[],
+  groupIds: string[]
+) {
   const parts: SQL[] = []
   if (studentIds.length) parts.push(and(eq(typeColumn, 'student'), inArray(idColumn, studentIds)) as SQL)
   if (groupIds.length) parts.push(and(eq(typeColumn, 'group'), inArray(idColumn, groupIds)) as SQL)
