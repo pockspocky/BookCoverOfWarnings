@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - grande
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bow
+          POSTGRES_PASSWORD: bow
+          POSTGRES_DB: bow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bow -d bow"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://bow:bow@127.0.0.1:5432/bow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix server
+      - run: npm test
+      - run: npm test --prefix server
+      - run: npm run typecheck --prefix server
+      - run: npm run typecheck
