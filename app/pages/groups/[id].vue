@@ -70,7 +70,7 @@
           <MiniGraph v-if="graph" :graph="graph" />
           <form v-if="auth.isAdmin" class="border border-panel-border bg-panel p-4" @submit.prevent="askJoin">
             <h2 class="mb-2 text-sm font-semibold">Add a current member</h2>
-            <p class="mb-3 text-xs text-ink-400">This publishes the membership immediately. Ending it later sets an end date and keeps the row.</p>
+            <p class="mb-3 text-xs text-ink-400">This publishes the membership immediately and draws a relationship from this group to that student. Ending the membership later keeps both rows.</p>
             <label class="mb-2 block text-sm">Student
               <select v-model="proposal.studentId" class="mt-1 w-full border border-panel-border bg-ink-950 px-2 py-1" required>
                 <option value="">Select</option>
@@ -88,7 +88,7 @@
           </form>
           <form v-else class="border border-panel-border bg-panel p-4" @submit.prevent="askPropose">
             <h2 class="mb-2 text-sm font-semibold">Propose a role</h2>
-            <p class="mb-3 text-xs text-ink-400">Members can propose a membership role. An administrator must approve it before it is published.</p>
+            <p class="mb-3 text-xs text-ink-400">Members can propose a membership role. An administrator must approve it before it is published. Approval draws a relationship from this group to that student.</p>
             <label class="mb-2 block text-sm">Student
               <select v-model="proposal.studentId" class="mt-1 w-full border border-panel-border bg-ink-950 px-2 py-1" required>
                 <option value="">Select</option>
@@ -173,7 +173,7 @@ function askJoin() {
   }
   dialog.action = 'join'
   dialog.title = 'Add this member?'
-  dialog.message = 'This publishes the membership immediately. It does not enter the review queue.'
+  dialog.message = 'This publishes the membership immediately and draws a relationship from this group to that student. It does not enter the review queue.'
   dialog.confirmLabel = 'Add member'
   dialog.open = true
 }
@@ -186,7 +186,7 @@ function askPropose() {
   }
   dialog.action = 'propose'
   dialog.title = 'Queue this role proposal?'
-  dialog.message = 'This submits a proposal. It is not published until an administrator approves it.'
+  dialog.message = 'This submits a proposal. It is not published until an administrator approves it. Approval also draws a relationship from this group to that student.'
   dialog.confirmLabel = 'Queue proposal'
   dialog.open = true
 }
@@ -203,7 +203,7 @@ function askSave() {
 function askArchive() {
   dialog.action = 'archive'
   dialog.title = 'Archive this group?'
-  dialog.message = 'The group leaves the active directory. Membership history is kept.'
+  dialog.message = 'The group leaves the active directory. Memberships and relationships stay in place.'
   dialog.confirmLabel = 'Archive'
   dialog.open = true
 }
@@ -211,7 +211,7 @@ function askArchive() {
 function askDelete() {
   dialog.action = 'delete'
   dialog.title = 'Delete this group permanently?'
-  dialog.message = 'This removes the group and its membership rows. Relationships that use this group must be deleted first. Students stay in the directory.'
+  dialog.message = 'This removes the group, its memberships, and relationships that use this group. Students stay in the directory.'
   dialog.confirmLabel = 'Delete group'
   dialog.open = true
 }
@@ -280,7 +280,7 @@ async function removeGroup() {
   if (!group.value) return
   try {
     await $api.admin.deleteGroup(group.value.id)
-    toasts.push('Group deleted. Membership rows for this group were removed.', 'success')
+    toasts.push('Group deleted. Memberships and relationships that used this group were removed.', 'success')
     allowLeave.value = true
     await navigateTo('/groups')
   } catch (err) {
@@ -303,7 +303,7 @@ async function join() {
     proposal.studentId = ''
     proposal.roleName = ''
     proposal.startDate = ''
-    toasts.push('Membership published.', 'success')
+    toasts.push('Membership published. A relationship from this group to the student was added.', 'success')
     await load()
   } catch (err) {
     formError.value = errorMessage(err)

@@ -62,13 +62,22 @@ async function purgeArtifacts(db: Database, entityType: EntityType, entityId: st
   await db.delete(submissions).where(inArray(submissions.id, submissionIds))
 }
 
-async function assertNoEndpointRelationships(db: Database, endpointId: string, label: string) {
+async function deleteDirectRelationships(db: Database, endpointId: string, actorId: string) {
   const rows = await db.select({ id: relationships.id }).from(relationships).where(or(
     eq(relationships.sourceId, endpointId),
     eq(relationships.targetId, endpointId)
-  )).limit(1)
-  if (rows[0]) {
-    throw ApiError.conflict(`Delete relationships that use this ${label} before deleting the ${label}.`)
+  ))
+  for (const row of rows) {
+    await deleteRelationshipRecord(db, row.id)
+    await writeAudit(db, { action: 'delete', actorId, entityType: 'relationship', entityId: row.id })
+  }
+}
+
+async function deleteDirectTraits(db: Database, studentId: string, actorId: string) {
+  const rows = await db.select({ id: traits.id }).from(traits).where(eq(traits.studentId, studentId))
+  for (const row of rows) {
+    await deleteTraitRecord(db, row.id)
+    await writeAudit(db, { action: 'delete', actorId, entityType: 'trait', entityId: row.id })
   }
 }
 
@@ -104,21 +113,20 @@ async function deleteRelationshipRecord(db: Database, id: string) {
   await db.delete(relationships).where(eq(relationships.id, id))
 }
 
-async function deleteGroupRecord(db: Database, id: string) {
+async function deleteGroupRecord(db: Database, id: string, actorId: string) {
   const rows = await db.select({ id: groups.id }).from(groups).where(eq(groups.id, id)).limit(1)
   if (!rows[0]) throw ApiError.notFound('Group not found.')
-  await assertNoEndpointRelationships(db, id, 'group')
+  await deleteDirectRelationships(db, id, actorId)
   await deleteMemberships(db, 'groupId', id)
   await purgeArtifacts(db, 'group', id)
   await db.delete(groups).where(eq(groups.id, id))
 }
 
-async function deleteStudentRecord(db: Database, id: string) {
+async function deleteStudentRecord(db: Database, id: string, actorId: string) {
   const rows = await db.select({ id: students.id }).from(students).where(eq(students.id, id)).limit(1)
   if (!rows[0]) throw ApiError.notFound('Student not found.')
-  const traitRows = await db.select({ id: traits.id }).from(traits).where(eq(traits.studentId, id)).limit(1)
-  if (traitRows[0]) throw ApiError.conflict("Delete this student's traits before deleting the student.")
-  await assertNoEndpointRelationships(db, id, 'student')
+  await deleteDirectTraits(db, id, actorId)
+  await deleteDirectRelationships(db, id, actorId)
   await deleteMemberships(db, 'studentId', id)
   await db.delete(consentGrants).where(eq(consentGrants.subjectStudentId, id))
   await db.delete(privateAttributeValues).where(eq(privateAttributeValues.subjectStudentId, id))
@@ -134,9 +142,9 @@ async function deleteStudentRecord(db: Database, id: string) {
 }
 
 const messages: Record<DeletableEntity, string> = {
-  student: 'Student deleted.',
+  student: 'Student deleted. Traits, memberships, and relationships that used this student were removed.',
   relationship: 'Relationship deleted. A mirrored record, if any, was kept.',
-  group: 'Group deleted. Membership rows for this group were removed.',
+  group: 'Group deleted. Memberships and relationships that used this group were removed.',
   trait: 'Trait deleted. Shared evidence was kept.',
   evidence: 'Evidence deleted. Traits that cited it were kept.'
 }
@@ -144,9 +152,9 @@ const messages: Record<DeletableEntity, string> = {
 export async function deleteAdminRecord(db: Database, actor: Actor, entityType: DeletableEntity, id: string) {
   requireAdministrator(actor)
   await runInTransaction(db, async (tx) => {
-    if (entityType === 'student') await deleteStudentRecord(tx, id)
+    if (entityType === 'student') await deleteStudentRecord(tx, id, actor.id)
     else if (entityType === 'relationship') await deleteRelationshipRecord(tx, id)
-    else if (entityType === 'group') await deleteGroupRecord(tx, id)
+    else if (entityType === 'group') await deleteGroupRecord(tx, id, actor.id)
     else if (entityType === 'trait') await deleteTraitRecord(tx, id)
     else await deleteEvidenceRecord(tx, id)
     await writeAudit(tx, { action: 'delete', actorId: actor.id, entityType, entityId: id })

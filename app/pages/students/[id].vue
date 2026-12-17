@@ -132,7 +132,7 @@ function askSave() {
 function askArchive() {
   dialog.action = 'archive'
   dialog.title = 'Archive student?'
-  dialog.message = 'The student leaves the default directory. Related evidence is not deleted.'
+  dialog.message = 'The student leaves the default directory. Traits, relationships, and evidence stay in place.'
   dialog.confirmLabel = 'Archive'
   dialog.open = true
 }
@@ -140,7 +140,7 @@ function askArchive() {
 function askDelete() {
   dialog.action = 'delete'
   dialog.title = 'Delete this student permanently?'
-  dialog.message = 'This removes the student record, private profile, roster link, and memberships. Traits and relationships that still use this student must be deleted first. The login account is kept and unmatched.'
+  dialog.message = 'This removes the student, private profile, roster link, memberships, traits, and relationships that use this student. Groups, evidence, and the login account stay. The account is unmatched.'
   dialog.confirmLabel = 'Delete student'
   dialog.open = true
 }
@@ -188,7 +188,7 @@ async function remove() {
   if (!student.value) return
   try {
     await $api.admin.deleteStudent(student.value.id)
-    toasts.push('Student deleted.', 'success')
+    toasts.push('Student deleted. Traits, memberships, and relationships that used this student were removed.', 'success')
     allowLeave.value = true
     await navigateTo('/students')
   } catch (err) {

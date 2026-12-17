@@ -1,6 +1,6 @@
 import { Algorithm, hash } from '@node-rs/argon2'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { eq } from 'drizzle-orm'
+import { and, eq, or } from 'drizzle-orm'
 import { createDatabase, createSql, type Sql } from '../src/db/client'
 import { loadDotEnv } from '../src/env'
 import { migrate } from '../src/db/migrate'
@@ -1655,6 +1655,58 @@ describe('API workflows', () => {
         body: JSON.stringify({ groupId, studentId, roleName: 'Delete Role', startDate: '2026-01-01', endDate: null })
       })
       expect(membership.status).toBe(200)
+      const memberLinks = async () => db.select({
+        id: relationships.id,
+        sourceType: relationships.sourceType,
+        targetType: relationships.targetType,
+        status: relationships.status
+      }).from(relationships).innerJoin(relationshipTypes, eq(relationships.relationshipTypeId, relationshipTypes.id)).where(and(
+        eq(relationshipTypes.name, 'Member'),
+        eq(relationships.sourceId, groupId),
+        eq(relationships.targetId, studentId)
+      ))
+      const drawn = await memberLinks()
+      expect(drawn).toHaveLength(1)
+      expect(drawn[0]).toMatchObject({ sourceType: 'group', targetType: 'student', status: 'active' })
+      const secondMembership = await app.request('/api/admin/memberships', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ groupId, studentId, roleName: 'Another Role', startDate: '2026-02-01', endDate: null })
+      })
+      expect(secondMembership.status).toBe(200)
+      expect(await memberLinks()).toHaveLength(1)
+      const openMemberships = await db.select({ id: groupMemberships.id }).from(groupMemberships).where(eq(groupMemberships.groupId, groupId))
+      const endedMembership = await app.request(`/api/admin/memberships/${openMemberships[0]?.id}`, {
+        method: 'PATCH',
+        headers: auth(admin.token),
+        body: JSON.stringify({ endDate: '2026-03-01' })
+      })
+      expect(endedMembership.status).toBe(200)
+      expect(await memberLinks()).toHaveLength(1)
+
+      const joinerId = await insertStudent('Joining Student')
+      const proposal = await app.request('/api/submissions', {
+        method: 'POST',
+        headers: auth(member.token),
+        body: JSON.stringify({
+          entityType: 'group_membership',
+          operation: 'create',
+          proposedData: { groupId, studentId: joinerId, roleName: 'Proposed Role', startDate: '2026-03-01', endDate: null }
+        })
+      })
+      const proposalBody = await proposal.json() as { data: { id: string; status: string } }
+      expect(proposal.status, JSON.stringify(proposalBody)).toBe(200)
+      const approvedJoin = await app.request(`/api/admin/submissions/${proposalBody.data.id}/approve`, {
+        method: 'POST',
+        headers: auth(admin.token)
+      })
+      expect(approvedJoin.status).toBe(200)
+      const joinerLinks = await db.select({ id: relationships.id, status: relationships.status }).from(relationships).innerJoin(relationshipTypes, eq(relationships.relationshipTypeId, relationshipTypes.id)).where(and(
+        eq(relationshipTypes.name, 'Member'),
+        eq(relationships.sourceId, groupId),
+        eq(relationships.targetId, joinerId)
+      ))
+      expect(joinerLinks).toEqual([expect.objectContaining({ status: 'active' })])
       const mirrored = await app.request('/api/admin/relationships', {
         method: 'POST',
         headers: auth(admin.token),
@@ -1700,10 +1752,6 @@ describe('API workflows', () => {
         expect(forbidden.status).toBe(403)
       }
 
-      const blockedStudent = await app.request(`/api/admin/students/${studentId}`, { method: 'DELETE', headers: auth(admin.token) })
-      expect(blockedStudent.status).toBe(409)
-      const blockedGroup = await app.request(`/api/admin/groups/${groupId}`, { method: 'DELETE', headers: auth(admin.token) })
-      expect(blockedGroup.status).toBe(409)
       expect(await db.select({ id: students.id }).from(students).where(eq(students.id, studentId))).toHaveLength(1)
       expect(await db.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId))).toHaveLength(1)
 
@@ -1723,9 +1771,6 @@ describe('API workflows', () => {
       expect(await db.select({ id: traits.id }).from(traits).where(eq(traits.id, traitTwoId))).toHaveLength(1)
       expect(await db.select({ id: traitEvidence.id }).from(traitEvidence).where(eq(traitEvidence.traitId, traitTwoId))).toHaveLength(0)
 
-      const stillBlocked = await app.request(`/api/admin/students/${studentId}`, { method: 'DELETE', headers: auth(admin.token) })
-      expect(stillBlocked.status).toBe(409)
-
       const deletedTraitTwo = await app.request(`/api/admin/traits/${traitTwoId}`, { method: 'DELETE', headers: auth(admin.token) })
       expect(deletedTraitTwo.status).toBe(200)
       expect(await db.select({ id: submissions.id }).from(submissions).where(eq(submissions.targetEntityId, traitTwoId))).toHaveLength(0)
@@ -1733,19 +1778,60 @@ describe('API workflows', () => {
       expect(JSON.stringify(traitRevisions)).not.toContain('delete-trait-two')
       expect(await db.select({ entityId: searchDocuments.entityId }).from(searchDocuments).where(eq(searchDocuments.entityId, traitTwoId))).toHaveLength(0)
 
+      const touchingGroup = () => db.select({ id: relationships.id }).from(relationships).where(or(
+        eq(relationships.sourceId, groupId),
+        eq(relationships.targetId, groupId)
+      ))
+      const beforeArchive = (await touchingGroup()).map((row) => row.id).sort()
+      expect(beforeArchive).toEqual([forwardId, reverseId, drawn[0]?.id, joinerLinks[0]?.id].filter((id): id is string => Boolean(id)).sort())
+      const archivedGroup = await app.request(`/api/admin/groups/${groupId}`, {
+        method: 'PATCH',
+        headers: auth(admin.token),
+        body: JSON.stringify({ status: 'archived' })
+      })
+      expect(archivedGroup.status).toBe(200)
+      expect((await touchingGroup()).map((row) => row.id).sort()).toEqual(beforeArchive)
+      expect(await db.select({ id: groupMemberships.id }).from(groupMemberships).where(eq(groupMemberships.groupId, groupId))).toHaveLength(3)
+
       const deletedForward = await app.request(`/api/admin/relationships/${forwardId}`, { method: 'DELETE', headers: auth(admin.token) })
       expect(deletedForward.status).toBe(200)
       expect(await db.select({ id: relationships.id }).from(relationships).where(eq(relationships.id, reverseId))).toHaveLength(1)
-      const stillBlockedByMirror = await app.request(`/api/admin/groups/${groupId}`, { method: 'DELETE', headers: auth(admin.token) })
-      expect(stillBlockedByMirror.status).toBe(409)
-      const deletedReverse = await app.request(`/api/admin/relationships/${reverseId}`, { method: 'DELETE', headers: auth(admin.token) })
-      expect(deletedReverse.status).toBe(200)
 
       const deletedGroup = await app.request(`/api/admin/groups/${groupId}`, { method: 'DELETE', headers: auth(admin.token) })
       expect(deletedGroup.status).toBe(200)
       expect(await db.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId))).toHaveLength(0)
       expect(await db.select({ id: groupMemberships.id }).from(groupMemberships).where(eq(groupMemberships.groupId, groupId))).toHaveLength(0)
+      expect(await touchingGroup()).toHaveLength(0)
+      expect(await db.select({ id: relationships.id }).from(relationships).where(eq(relationships.id, reverseId))).toHaveLength(0)
       expect(await db.select({ id: students.id }).from(students).where(eq(students.id, studentId))).toHaveLength(1)
+
+      const otherId = await insertStudent('Other Student')
+      const between = await app.request('/api/admin/relationships', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({
+          sourceType: 'student',
+          sourceId: studentId,
+          targetType: 'student',
+          targetId: otherId,
+          relationshipTypeName: 'Keeps the other student',
+          generalComment: 'direct link'
+        })
+      })
+      const betweenBody = await between.json() as { data: { id: string } }
+      expect(between.status, JSON.stringify(betweenBody)).toBe(200)
+      const keptEvidence = await app.request('/api/admin/evidence', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ summary: 'survives-student-delete', evidenceDate: '2026-04-04', urls: [] })
+      })
+      const keptEvidenceId = (await keptEvidence.json() as { data: { id: string } }).data.id
+      const ownedTrait = await app.request('/api/admin/traits', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ studentId, categoryId, title: 'Owned Trait', description: 'owned-by-student', evidenceIds: [keptEvidenceId] })
+      })
+      const ownedTraitId = (await ownedTrait.json() as { data: { id: string } }).data.id
 
       const deletedStudent = await app.request(`/api/admin/students/${studentId}`, { method: 'DELETE', headers: auth(admin.token) })
       const deletedStudentBody = await deletedStudent.json() as { data: { id: string; deleted: boolean } }
@@ -1755,6 +1841,11 @@ describe('API workflows', () => {
       expect(await db.select({ studentId: studentPrivateProfiles.studentId }).from(studentPrivateProfiles).where(eq(studentPrivateProfiles.studentId, studentId))).toHaveLength(0)
       expect(await db.select({ id: rosterMappings.id }).from(rosterMappings).where(eq(rosterMappings.studentId, studentId))).toHaveLength(0)
       expect(await db.select({ id: consentGrants.id }).from(consentGrants).where(eq(consentGrants.subjectStudentId, studentId))).toHaveLength(0)
+      expect(await db.select({ id: students.id }).from(students).where(eq(students.id, otherId))).toHaveLength(1)
+      expect(await db.select({ id: relationships.id }).from(relationships).where(eq(relationships.id, betweenBody.data.id))).toHaveLength(0)
+      expect(await db.select({ id: traits.id }).from(traits).where(eq(traits.id, ownedTraitId))).toHaveLength(0)
+      expect(await db.select({ id: evidence.id }).from(evidence).where(eq(evidence.id, keptEvidenceId))).toHaveLength(1)
+      expect(await db.select({ id: traitEvidence.id }).from(traitEvidence).where(eq(traitEvidence.evidenceId, keptEvidenceId))).toHaveLength(0)
       const account = await db.select({ id: accounts.id, matchedStudentId: accounts.matchedStudentId, role: accounts.role }).from(accounts).where(eq(accounts.id, adminId))
       expect(account).toEqual([{ id: adminId, matchedStudentId: null, role: 'administrator' }])
       const studentRevisions = await db.select({ newValues: recordRevisions.newValues }).from(recordRevisions).where(eq(recordRevisions.entityId, studentId))
