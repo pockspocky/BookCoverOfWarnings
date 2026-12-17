@@ -1,10 +1,6 @@
-import type { GraphEdge, GraphNeighborhood } from '../types'
+import type { GraphEdge, GraphNeighborhood, GraphScope, GraphStatusFilter } from '../types/entities'
 
-export const graphScopes = ['all', 'students', 'groups', 'groupRelationships'] as const
-export type GraphScope = (typeof graphScopes)[number]
-export type GraphStatusFilter = 'active' | 'ended'
-
-export interface GraphViewFilters {
+interface GraphViewFilters {
   scope?: GraphScope
   relationshipTypeId?: string
   status?: GraphStatusFilter
@@ -16,7 +12,7 @@ function endpointKind(id: string) {
   return id.split(':')[0]
 }
 
-export function edgeMatchesScope(edge: Pick<GraphEdge, 'source' | 'target'>, scope: GraphScope = 'all') {
+function edgeMatchesScope(edge: Pick<GraphEdge, 'source' | 'target'>, scope: GraphScope = 'all') {
   const source = endpointKind(edge.source)
   const target = endpointKind(edge.target)
   if (scope === 'students') return source === 'student' && target === 'student'

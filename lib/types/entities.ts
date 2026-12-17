@@ -200,3 +200,18 @@ export interface GraphNeighborhood {
   nodes: GraphNode[]
   edges: GraphEdge[]
 }
+
+export const graphScopes = ['all', 'students', 'groups', 'groupRelationships'] as const
+export type GraphScope = (typeof graphScopes)[number]
+export type GraphStatusFilter = 'active' | 'ended'
+
+export interface GraphOverviewFilters {
+  q?: string
+  nodeType?: EndpointType
+  relationshipTypeId?: string
+  scope?: GraphScope
+  status?: GraphStatusFilter
+  studentIds?: string[]
+  groupIds?: string[]
+  among?: boolean
+}

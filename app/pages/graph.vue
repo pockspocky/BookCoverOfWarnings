@@ -56,7 +56,7 @@
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <label class="flex items-center gap-2 text-sm">
-          <input v-model="among" type="checkbox" :disabled="!selectedStudents.length && !selectedGroups.length" @change="loadOverview" />
+          <input v-model="among" type="checkbox" :disabled="!hasSelection" @change="loadOverview" />
           Only relationships among the selected records
         </label>
         <button class="border border-accent px-3 py-2 text-sm text-accent" type="submit">Apply</button>
@@ -103,7 +103,8 @@
 
 <script setup lang="ts">
 import { errorMessage } from '../utils/errors'
-import { filterNeighborhood, type GraphScope, type GraphStatusFilter } from '../../lib/graph/filter'
+import { filterNeighborhood } from '../../lib/graph/filter'
+import { graphScopes, type GraphScope, type GraphStatusFilter } from '../../lib/types/entities'
 import type { GraphEdge, GraphNeighborhood, GraphNode } from '../../lib/types'
 
 type Picked = { id: string; label: string }
@@ -135,6 +136,8 @@ let groupSearchSerial = 0
 let studentTimer: ReturnType<typeof setTimeout> | undefined
 let groupTimer: ReturnType<typeof setTimeout> | undefined
 
+const hasSelection = computed(() => selectedStudents.value.length > 0 || selectedGroups.value.length > 0)
+
 const focusIds = computed(() => [
   ...selectedStudents.value.map((student) => `student:${student.id}`),
   ...selectedGroups.value.map((group) => `group:${group.id}`)
@@ -154,8 +157,8 @@ watch(visible, (next) => {
 })
 
 function readScope(value: unknown): GraphScope {
-  if (value === 'students' || value === 'groups' || value === 'groupRelationships' || value === 'all') return value
-  return 'all'
+  const match = graphScopes.find((scope) => scope === value)
+  return match ?? 'all'
 }
 
 function idsFromQuery(value: unknown) {
@@ -197,13 +200,13 @@ async function loadOverview() {
   groupHits.value = []
   try {
     const next = await $api.graph.overview({
-      q: selectedStudents.value.length || selectedGroups.value.length ? undefined : q.value || undefined,
+      q: hasSelection.value ? undefined : q.value || undefined,
       scope: scope.value === 'all' ? undefined : scope.value,
       relationshipTypeId: relationshipTypeId.value || undefined,
       status: status.value || undefined,
       studentIds: selectedStudents.value.map((student) => student.id),
       groupIds: selectedGroups.value.map((group) => group.id),
-      among: among.value && (selectedStudents.value.length || selectedGroups.value.length) ? true : undefined
+      among: among.value && hasSelection.value ? true : undefined
     })
     if (serial !== requestSerial) return
     graph.value = next
@@ -225,7 +228,7 @@ function shareQuery() {
   if (status.value) query.status = status.value
   if (selectedStudents.value.length) query.studentIds = selectedStudents.value.map((student) => student.id).join(',')
   if (selectedGroups.value.length) query.groupIds = selectedGroups.value.map((group) => group.id).join(',')
-  if (among.value && (selectedStudents.value.length || selectedGroups.value.length)) query.among = '1'
+  if (among.value && hasSelection.value) query.among = '1'
   return query
 }
 
@@ -310,13 +313,13 @@ function addGroup(group: { id: string; name: string }) {
 
 function removeStudent(id: string) {
   selectedStudents.value = selectedStudents.value.filter((student) => student.id !== id)
-  if (!selectedStudents.value.length && !selectedGroups.value.length) among.value = false
+  if (!hasSelection.value) among.value = false
   void loadOverview()
 }
 
 function removeGroup(id: string) {
   selectedGroups.value = selectedGroups.value.filter((group) => group.id !== id)
-  if (!selectedStudents.value.length && !selectedGroups.value.length) among.value = false
+  if (!hasSelection.value) among.value = false
   void loadOverview()
 }
 

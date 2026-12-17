@@ -1,6 +1,5 @@
 import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm'
-import type { GraphNeighborhood } from '../../../lib/types'
-import type { GraphScope, GraphStatusFilter } from '../../../lib/graph/filter'
+import type { GraphNeighborhood, GraphOverviewFilters, GraphScope, GraphStatusFilter } from '../../../lib/types/entities'
 import type { EndpointType, RelationshipStatus } from '../../../lib/types/enums'
 import { ApiError } from '../../../lib/types/errors'
 import type { Database } from '../db/client'
@@ -11,6 +10,16 @@ const nodeCap = 40
 const edgeCap = 80
 
 type Ref = { type: EndpointType; id: string }
+const edgeFields = {
+  id: relationships.id,
+  sourceType: relationships.sourceType,
+  sourceId: relationships.sourceId,
+  targetType: relationships.targetType,
+  targetId: relationships.targetId,
+  relationshipTypeId: relationships.relationshipTypeId,
+  status: relationships.status
+}
+
 type EdgeRow = {
   id: string
   sourceType: string
@@ -19,17 +28,6 @@ type EdgeRow = {
   targetId: string
   relationshipTypeId: string
   status: string
-}
-
-export type GraphFilters = {
-  q?: string
-  nodeType?: EndpointType
-  relationshipTypeId?: string
-  scope?: GraphScope
-  status?: GraphStatusFilter
-  studentIds?: string[]
-  groupIds?: string[]
-  among?: boolean
 }
 
 function scopeSql(scope?: GraphScope): SQL | undefined {
@@ -53,16 +51,8 @@ function selectionSql(typeColumn: typeof relationships.sourceType, idColumn: typ
   return or(...parts)
 }
 
-async function edgesTouching(db: Database, node: Ref, filters: GraphFilters = {}) {
-  const rows = await db.select({
-    id: relationships.id,
-    sourceType: relationships.sourceType,
-    sourceId: relationships.sourceId,
-    targetType: relationships.targetType,
-    targetId: relationships.targetId,
-    relationshipTypeId: relationships.relationshipTypeId,
-    status: relationships.status
-  }).from(relationships).where(and(
+async function edgesTouching(db: Database, node: Ref, filters: GraphOverviewFilters = {}) {
+  const rows = await db.select(edgeFields).from(relationships).where(and(
     statusSql(filters.status),
     filters.relationshipTypeId ? eq(relationships.relationshipTypeId, filters.relationshipTypeId) : undefined,
     scopeSql(filters.scope),
@@ -128,7 +118,7 @@ async function present(db: Database, refs: Ref[], edges: EdgeRow[]): Promise<Gra
   }
 }
 
-async function expand(db: Database, seeds: Ref[], depth: number, filters: GraphFilters = {}) {
+async function expand(db: Database, seeds: Ref[], depth: number, filters: GraphOverviewFilters = {}) {
   const visited = new Map<string, Ref>()
   for (const seed of seeds) visited.set(`${seed.type}:${seed.id}`, seed)
   const neighborCap = visited.size + nodeCap
@@ -173,20 +163,12 @@ async function selectedSeeds(db: Database, studentIds: string[], groupIds: strin
   return refs
 }
 
-async function edgesAmong(db: Database, seeds: Ref[], filters: GraphFilters) {
+async function edgesAmong(db: Database, seeds: Ref[], filters: GraphOverviewFilters) {
   const studentIds = seeds.filter((seed) => seed.type === 'student').map((seed) => seed.id)
   const groupIds = seeds.filter((seed) => seed.type === 'group').map((seed) => seed.id)
   const source = selectionSql(relationships.sourceType, relationships.sourceId, studentIds, groupIds)
   const target = selectionSql(relationships.targetType, relationships.targetId, studentIds, groupIds)
-  const rows = await db.select({
-    id: relationships.id,
-    sourceType: relationships.sourceType,
-    sourceId: relationships.sourceId,
-    targetType: relationships.targetType,
-    targetId: relationships.targetId,
-    relationshipTypeId: relationships.relationshipTypeId,
-    status: relationships.status
-  }).from(relationships).where(and(
+  const rows = await db.select(edgeFields).from(relationships).where(and(
     statusSql(filters.status),
     filters.relationshipTypeId ? eq(relationships.relationshipTypeId, filters.relationshipTypeId) : undefined,
     scopeSql(filters.scope),
@@ -196,7 +178,7 @@ async function edgesAmong(db: Database, seeds: Ref[], filters: GraphFilters) {
   return present(db, seeds, rows)
 }
 
-async function namedRefs(db: Database, q: string, filters: GraphFilters) {
+async function namedRefs(db: Database, q: string, filters: GraphOverviewFilters) {
   const pattern = likePattern(q)
   const refs: Ref[] = []
   const wantStudents = filters.scope !== 'groups' && filters.nodeType !== 'group'
@@ -218,7 +200,7 @@ async function namedRefs(db: Database, q: string, filters: GraphFilters) {
   return refs
 }
 
-async function scopedOverview(db: Database, filters: GraphFilters) {
+async function scopedOverview(db: Database, filters: GraphOverviewFilters) {
   const named = filters.q ? await namedRefs(db, filters.q, filters) : []
   if (filters.q && !named.length) return { nodes: [], edges: [] }
   const studentIds = named.filter((ref) => ref.type === 'student').map((ref) => ref.id)
@@ -229,15 +211,7 @@ async function scopedOverview(db: Database, filters: GraphFilters) {
       selectionSql(relationships.targetType, relationships.targetId, studentIds, groupIds)
     )
     : undefined
-  const rows = await db.select({
-    id: relationships.id,
-    sourceType: relationships.sourceType,
-    sourceId: relationships.sourceId,
-    targetType: relationships.targetType,
-    targetId: relationships.targetId,
-    relationshipTypeId: relationships.relationshipTypeId,
-    status: relationships.status
-  }).from(relationships).where(and(
+  const rows = await db.select(edgeFields).from(relationships).where(and(
     statusSql(filters.status),
     filters.relationshipTypeId ? eq(relationships.relationshipTypeId, filters.relationshipTypeId) : undefined,
     scopeSql(filters.scope),
@@ -264,7 +238,7 @@ export async function neighborhood(db: Database, nodeType: EndpointType, nodeId:
   return expand(db, [{ type: nodeType, id: nodeId }], safeDepth)
 }
 
-export async function overview(db: Database, filters: GraphFilters) {
+export async function overview(db: Database, filters: GraphOverviewFilters) {
   const studentIds = filters.studentIds ?? []
   const groupIds = filters.groupIds ?? []
   if (studentIds.length || groupIds.length) {

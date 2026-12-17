@@ -10,6 +10,7 @@ import type {
   Evidence,
   EvidenceDetail,
   GraphNeighborhood,
+  GraphOverviewFilters,
   Group,
   GroupDetail,
   GroupMembership,
@@ -181,7 +182,7 @@ export class HttpApiClient implements ApiClient {
 
   graph = {
     neighborhood: (nodeType: EndpointType, nodeId: string, depth = 1) => this.request<GraphNeighborhood>('GET', `/api/graph/neighbors/${nodeType}/${nodeId}${toQuery({ depth })}`),
-    overview: (filters?: { relationshipTypeId?: string; nodeType?: EndpointType; q?: string; scope?: 'all' | 'students' | 'groups' | 'groupRelationships'; status?: 'active' | 'ended'; studentIds?: string[]; groupIds?: string[]; among?: boolean }) => this.request<GraphNeighborhood>('GET', `/api/graph${toQuery(filters ?? {})}`)
+    overview: (filters?: GraphOverviewFilters) => this.request<GraphNeighborhood>('GET', `/api/graph${toQuery(filters ?? {})}`)
   }
 
   dashboard = {
