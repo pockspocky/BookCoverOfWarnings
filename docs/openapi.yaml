@@ -652,17 +652,42 @@ paths:
     get:
       tags: [Graph]
       summary: Neighborhood overview
-      description: Returns every active student and group that matches the filters, with their relationships. Payload excludes private fields.
+      description: |
+        Returns a capped neighborhood. Without studentIds or groupIds, scope all returns active students and groups that match the name, plus one hop. Other scopes return relationships of that kind. With studentIds or groupIds, the result is one hop from those records, or only the relationships among them when among is true. Archived relationships are omitted. Payload excludes private fields.
       parameters:
         - name: q
           in: query
           schema: { type: string }
+          description: Limits an unfocused graph to matching student or group names.
         - name: nodeType
           in: query
           schema: { $ref: "#/components/schemas/EndpointType" }
         - name: relationshipTypeId
           in: query
           schema: { type: string, format: uuid }
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [all, students, groupRelationships, groups]
+          description: students keeps student-to-student relationships. groupRelationships keeps any relationship with a group endpoint. groups keeps group-to-group relationships.
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, ended]
+        - name: studentIds
+          in: query
+          schema: { type: string }
+          description: Comma-separated student ids, at most 20.
+        - name: groupIds
+          in: query
+          schema: { type: string }
+          description: Comma-separated group ids, at most 20.
+        - name: among
+          in: query
+          schema: { type: boolean }
+          description: When studentIds or groupIds are set, return only relationships whose both ends are in that selection.
       responses:
         "200":
           description: Nodes and directed edges.

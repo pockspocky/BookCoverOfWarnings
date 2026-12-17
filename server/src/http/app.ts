@@ -5,6 +5,7 @@ import { cors } from 'hono/cors'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
 import {
+  graphOverviewQuerySchema,
   paginationQuerySchema,
   schoolEmailSchema,
   searchFiltersSchema,
@@ -497,12 +498,17 @@ export function createApp(deps: AppDeps) {
   })
   app.get('/api/graph', async (c) => {
     requireActor(c)
-    const query = c.req.query()
-    const nodeType = query.nodeType === 'student' || query.nodeType === 'group' ? query.nodeType : undefined
+    const query = parseQuery(graphOverviewQuerySchema, c.req.query())
+    const ids = (value?: string) => value?.split(',').map((item) => item.trim()).filter(Boolean) ?? []
     return c.json(await overview(deps.db, {
       q: query.q,
-      nodeType,
-      relationshipTypeId: query.relationshipTypeId
+      nodeType: query.nodeType,
+      relationshipTypeId: query.relationshipTypeId,
+      scope: query.scope,
+      status: query.status,
+      studentIds: ids(query.studentIds),
+      groupIds: ids(query.groupIds),
+      among: query.among === true || query.among === '1'
     }))
   })
   app.get('/api/graph/neighbors/:nodeType/:nodeId', async (c) => {

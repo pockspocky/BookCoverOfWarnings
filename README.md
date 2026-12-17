@@ -86,5 +86,5 @@ npm run preview
 - Institutional login stays off until the issuer and client secret are configured. It does not invent a successful school login.
 - The attachment scanner rejects disallowed types and oversized files. It does not scan bytes for malware.
 - Secrets come from files (`NAME_FILE` or `SECRETS_DIR`) before environment variables. Production rejects placeholder passwords.
-- Graph overview loads a neighborhood around a few seeds, then expands on demand. It is not a full-database download.
+- Graph overview loads a neighborhood around a few seeds, then expands on demand. It can be filtered to student relationships, group relationships, or specific students and groups. It is not a full-database download.
 - Frontend logs must not print private profiles, attachment bytes, or session tokens.

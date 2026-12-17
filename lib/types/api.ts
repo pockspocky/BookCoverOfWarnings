@@ -106,7 +106,7 @@ export interface ApiClient {
   }
   graph: {
     neighborhood(nodeType: EndpointType, nodeId: string, depth?: number): Promise<GraphNeighborhood>
-    overview(filters?: { relationshipTypeId?: string; nodeType?: EndpointType; q?: string }): Promise<GraphNeighborhood>
+    overview(filters?: { relationshipTypeId?: string; nodeType?: EndpointType; q?: string; scope?: 'all' | 'students' | 'groups' | 'groupRelationships'; status?: 'active' | 'ended'; studentIds?: string[]; groupIds?: string[]; among?: boolean }): Promise<GraphNeighborhood>
   }
   dashboard: {
     stats(): Promise<DashboardStats>
