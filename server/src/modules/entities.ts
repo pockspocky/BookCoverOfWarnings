@@ -846,6 +846,7 @@ export const membershipModule: EntityModule = {
       newValues: { roleId, startDate: data.startDate, endDate },
       actorId
     })
+    await drawGroupMemberRelationship(db, data.groupId, data.studentId, data.startDate, endDate, actorId)
     return [id]
   },
   async archiveById(db, id, actorId) {
@@ -874,6 +875,57 @@ export async function endMembership(db: Database, id: string, endDate: string, a
     newValues: { endDate },
     actorId
   })
+}
+
+const membershipRelationshipName = 'Member'
+
+async function membershipRelationshipTypeId(db: Database, actorId: string) {
+  const existing = await db.select({ id: relationshipTypes.id }).from(relationshipTypes).where(sql`lower(${relationshipTypes.name}) = ${membershipRelationshipName.toLowerCase()}`).limit(1)
+  if (existing[0]) return existing[0].id
+  return insertRelationshipType(db, {
+    name: membershipRelationshipName,
+    description: 'Link from a group to one of its members.',
+    category: 'membership'
+  }, actorId)
+}
+
+async function drawGroupMemberRelationship(db: Database, groupId: string, studentId: string, startDate: string, endDate: string | null, actorId: string) {
+  const relationshipTypeId = await membershipRelationshipTypeId(db, actorId)
+  const existing = await db.select({ id: relationships.id }).from(relationships).where(and(
+    eq(relationships.sourceType, 'group'),
+    eq(relationships.sourceId, groupId),
+    eq(relationships.targetType, 'student'),
+    eq(relationships.targetId, studentId),
+    eq(relationships.relationshipTypeId, relationshipTypeId),
+    eq(relationships.status, 'active')
+  )).limit(1)
+  if (existing[0]) return
+  const id = newId()
+  const now = new Date()
+  await db.insert(relationships).values({
+    id,
+    sourceType: 'group',
+    sourceId: groupId,
+    targetType: 'student',
+    targetId: studentId,
+    relationshipTypeId,
+    generalComment: '',
+    startDate,
+    endDate,
+    status: 'active',
+    currentVersion: 1,
+    createdAt: now,
+    updatedAt: now
+  })
+  await writeRevision(db, {
+    entityType: 'relationship',
+    entityId: id,
+    version: 1,
+    previousValues: {},
+    newValues: { startDate, endDate, relationshipTypeId },
+    actorId
+  })
+  await projectRelationship(db, id)
 }
 
 async function resolveRelationshipType(db: Database, data: { relationshipTypeId?: string; relationshipTypeName?: string }, actorId: string) {

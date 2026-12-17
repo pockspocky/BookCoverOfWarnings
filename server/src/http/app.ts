@@ -71,6 +71,7 @@ import { readPrivateProfile, patchPrivateProfile } from '../services/private-pro
 import { enforceRateLimit } from '../services/rate-limit'
 import { searchDirectory } from '../services/search'
 import { authorizeDownload, authorizeUpload, type AttachmentScanner, type ObjectStorage } from '../services/storage'
+import { deleteAdminRecord, type DeletableEntity } from '../services/deletion'
 import {
   archiveAdminRecord,
   endAdminMembership,
@@ -150,6 +151,17 @@ function requireActor(c: { get: (key: 'actor') => Actor | null }) {
 
 function requireAdmin(actor: Actor) {
   if (actor.role !== 'administrator') throw ApiError.forbidden('Administrator access is required.')
+}
+
+function registerAdminDelete(app: Hono<AppEnv>, deps: AppDeps, path: string, entityType: DeletableEntity) {
+  app.delete(path, async (c) => {
+    const actor = requireActor(c)
+    requireAdmin(actor)
+    const rawId = c.req.param('id')
+    if (!rawId) throw ApiError.notFound()
+    const result = await deleteAdminRecord(deps.db, actor, entityType, pathId(rawId))
+    return c.json({ data: { id: result.id, deleted: true }, message: result.message })
+  })
 }
 
 const namedSchema = z.object({
@@ -611,6 +623,7 @@ export function createApp(deps: AppDeps) {
     await patchGroup(deps.db, id, patch, actor.id)
     return c.json({ data: await loadGroupRow(deps.db, id), message: 'Group updated.' })
   })
+  registerAdminDelete(app, deps, '/api/admin/groups/:id', 'group')
   app.post('/api/admin/categories', async (c) => {
     const actor = requireActor(c)
     requireAdmin(actor)
@@ -682,6 +695,7 @@ export function createApp(deps: AppDeps) {
     await traitModule.archiveById(deps.db, id, actor.id)
     return c.json({ data: { id }, message: 'Trait archived. Shared evidence was kept.' })
   })
+  registerAdminDelete(app, deps, '/api/admin/traits/:id', 'trait')
   app.post('/api/admin/traits/:id/evidence', async (c) => {
     const actor = requireActor(c)
     requireAdmin(actor)
@@ -711,6 +725,7 @@ export function createApp(deps: AppDeps) {
     await studentModule.archiveById(deps.db, id, actor.id)
     return c.json({ data: { id }, message: 'Student archived.' })
   })
+  registerAdminDelete(app, deps, '/api/admin/students/:id', 'student')
   app.patch('/api/admin/students/:id', async (c) => {
     const actor = requireActor(c)
     requireAdmin(actor)
@@ -781,6 +796,7 @@ export function createApp(deps: AppDeps) {
     await archiveAdminRecord(deps.db, actor, 'evidence', id)
     return c.json({ data: { id }, message: 'Evidence archived.' })
   })
+  registerAdminDelete(app, deps, '/api/admin/evidence/:id', 'evidence')
   app.post('/api/admin/memberships', async (c) => {
     const actor = requireActor(c)
     requireAdmin(actor)
@@ -836,6 +852,7 @@ export function createApp(deps: AppDeps) {
     await relationshipModule.archiveById(deps.db, id, actor.id)
     return c.json({ data: { id }, message: 'Relationship archived.' })
   })
+  registerAdminDelete(app, deps, '/api/admin/relationships/:id', 'relationship')
   app.post('/api/admin/profile-matches/:userId/correct', async (c) => {
     const actor = requireActor(c)
     const account = await correctProfileMatch(deps.db, actor, pathId(c.req.param('userId')), await c.req.json().catch(() => null))
