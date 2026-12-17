@@ -78,7 +78,7 @@ Consent: `subjectStudentId`, `scope`, `entityType`, `entityId` or `pendingSubmis
 
 `search_documents` stores entity type, id, title, subtitle, href, and public filter columns. Cross-filters such as group plus trait category, evidence reliability, and relationship endpoint use the public tables and then read those documents. They do not join private tables.
 
-Graph nodes are `{ id, type, label, graduationYear?, status? }` where `id` is `student:{uuid}` or `group:{uuid}`. Edges carry relationship id, type, status, and direction. Overview expands a bounded neighborhood from a few seeds. Neighbor expansion is one to three hops and is capped. Archived relationships are omitted.
+Graph nodes are `{ id, type, label, graduationYear?, status? }` where `id` is `student:{uuid}` or `group:{uuid}`. Edges carry relationship id, type, status, and direction. Overview expands a bounded neighborhood from a few seeds, or from the students and groups named in the request. It can keep only student relationships, relationships that involve a group, or group-to-group relationships. Neighbor expansion is one to three hops and is capped. Archived relationships are omitted.
 
 ## Permanent deletion
 

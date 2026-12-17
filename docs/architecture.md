@@ -55,7 +55,7 @@ Members call `POST /api/submissions`. That call does not write a student, trait,
 
 ## Graph and search
 
-`/graph` asks for `GET /api/graph` or `GET /api/graph/neighbors/{nodeType}/{nodeId}`. Overview starts from a small set of matching published students and groups and returns one hop, capped so it is not the whole database. Search reads `search_documents` after filtering on public tables. Neither payload includes private profile fields.
+`/graph` asks for `GET /api/graph` or `GET /api/graph/neighbors/{nodeType}/{nodeId}`. Overview can be limited to student relationships, relationships that involve a group, group-to-group relationships, or one or more named students and groups. It returns one hop, capped so it is not the whole database. Search reads `search_documents` after filtering on public tables. Neither payload includes private profile fields.
 
 ## What is intentionally absent
 

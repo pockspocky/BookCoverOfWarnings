@@ -27,6 +27,7 @@ import type {
 import type {
   Evidence,
   GraphNeighborhood,
+  GraphOverviewFilters,
   Group,
   GroupMembership,
   GroupRole,
@@ -106,7 +107,7 @@ export interface ApiClient {
   }
   graph: {
     neighborhood(nodeType: EndpointType, nodeId: string, depth?: number): Promise<GraphNeighborhood>
-    overview(filters?: { relationshipTypeId?: string; nodeType?: EndpointType; q?: string }): Promise<GraphNeighborhood>
+    overview(filters?: GraphOverviewFilters): Promise<GraphNeighborhood>
   }
   dashboard: {
     stats(): Promise<DashboardStats>

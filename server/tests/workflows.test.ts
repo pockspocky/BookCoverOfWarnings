@@ -1572,6 +1572,92 @@ describe('API workflows', () => {
     })
   })
 
+  it('filters the graph by endpoint kind, status, and the students or groups that were named', async () => {
+    await inTx(async () => {
+      await insertAccount('graph-admin@northbridge.test', 'administrator', null)
+      const admin = await login('graph-admin@northbridge.test')
+      const anna = await insertStudent('Graph Anna')
+      const ben = await insertStudent('Graph Ben')
+      const cara = await insertStudent('Graph Cara')
+      const now = new Date('2099-01-01T00:00:00.000Z')
+      const clubId = crypto.randomUUID()
+      const teamId = crypto.randomUUID()
+      await db.insert(groups).values([
+        { id: clubId, name: 'Graph Club', description: '', status: 'active', currentVersion: 1, createdAt: now, updatedAt: now },
+        { id: teamId, name: 'Graph Team', description: '', status: 'active', currentVersion: 1, createdAt: now, updatedAt: now }
+      ])
+      const typeId = crypto.randomUUID()
+      await db.insert(relationshipTypes).values({
+        id: typeId,
+        name: 'Graph Link',
+        description: '',
+        category: 'graph',
+        isActive: true,
+        createdAt: now,
+        updatedAt: now
+      })
+      const studentEdge = crypto.randomUUID()
+      const endedEdge = crypto.randomUUID()
+      const memberEdge = crypto.randomUUID()
+      const groupEdge = crypto.randomUUID()
+      const archivedEdge = crypto.randomUUID()
+      await db.insert(relationships).values([
+        { id: studentEdge, sourceType: 'student', sourceId: anna, targetType: 'student', targetId: ben, relationshipTypeId: typeId, generalComment: '', status: 'active', currentVersion: 1, createdAt: now, updatedAt: now },
+        { id: endedEdge, sourceType: 'student', sourceId: ben, targetType: 'student', targetId: cara, relationshipTypeId: typeId, generalComment: '', status: 'ended', currentVersion: 1, createdAt: now, updatedAt: now },
+        { id: memberEdge, sourceType: 'group', sourceId: clubId, targetType: 'student', targetId: anna, relationshipTypeId: typeId, generalComment: '', status: 'active', currentVersion: 1, createdAt: now, updatedAt: now },
+        { id: groupEdge, sourceType: 'group', sourceId: clubId, targetType: 'group', targetId: teamId, relationshipTypeId: typeId, generalComment: '', status: 'active', currentVersion: 1, createdAt: now, updatedAt: now },
+        { id: archivedEdge, sourceType: 'student', sourceId: anna, targetType: 'student', targetId: cara, relationshipTypeId: typeId, generalComment: '', status: 'archived', currentVersion: 1, createdAt: now, updatedAt: now }
+      ])
+
+      const load = async (query: string) => {
+        const response = await app.request(`/api/graph${query}`, { headers: auth(admin.token) })
+        const body = await response.json() as { nodes?: Array<{ id: string }>; edges?: Array<{ id: string; status: string }>; code?: string }
+        return { status: response.status, body }
+      }
+      const ids = (rows: Array<{ id: string }> | undefined) => (rows ?? []).map((row) => row.id)
+
+      const studentsOnly = await load('?scope=students')
+      expect(studentsOnly.status).toBe(200)
+      expect(ids(studentsOnly.body.edges)).toEqual(expect.arrayContaining([studentEdge, endedEdge]))
+      expect(ids(studentsOnly.body.edges)).not.toContain(memberEdge)
+      expect(ids(studentsOnly.body.edges)).not.toContain(groupEdge)
+      expect(ids(studentsOnly.body.edges)).not.toContain(archivedEdge)
+      expect(ids(studentsOnly.body.nodes)).not.toContain(`group:${clubId}`)
+
+      const groupLinks = await load('?scope=groupRelationships')
+      expect(ids(groupLinks.body.edges)).toEqual(expect.arrayContaining([memberEdge, groupEdge]))
+      expect(ids(groupLinks.body.edges)).not.toContain(studentEdge)
+      expect(ids(groupLinks.body.edges)).not.toContain(endedEdge)
+
+      const groupsOnly = await load('?scope=groups')
+      expect(ids(groupsOnly.body.edges)).toContain(groupEdge)
+      expect(ids(groupsOnly.body.edges)).not.toContain(memberEdge)
+      expect(ids(groupsOnly.body.edges)).not.toContain(studentEdge)
+
+      const activeStudents = await load('?scope=students&status=active')
+      expect(ids(activeStudents.body.edges)).toContain(studentEdge)
+      expect(ids(activeStudents.body.edges)).not.toContain(endedEdge)
+
+      const named = await load(`?studentIds=${anna},${ben}`)
+      expect(ids(named.body.nodes)).toEqual(expect.arrayContaining([`student:${anna}`, `student:${ben}`, `student:${cara}`, `group:${clubId}`]))
+      expect(ids(named.body.nodes)).not.toContain(`group:${teamId}`)
+      expect(ids(named.body.edges)).toEqual(expect.arrayContaining([studentEdge, endedEdge, memberEdge]))
+      expect(ids(named.body.edges)).not.toContain(groupEdge)
+
+      const among = await load(`?studentIds=${anna},${ben}&among=1`)
+      expect(ids(among.body.nodes).sort()).toEqual([`student:${anna}`, `student:${ben}`].sort())
+      expect(ids(among.body.edges)).toEqual([studentEdge])
+
+      const oneGroup = await load(`?groupIds=${clubId}&scope=groupRelationships`)
+      expect(ids(oneGroup.body.edges)).toEqual(expect.arrayContaining([memberEdge, groupEdge]))
+      expect(ids(oneGroup.body.nodes)).toEqual(expect.arrayContaining([`group:${clubId}`, `student:${anna}`, `group:${teamId}`]))
+
+      const invalid = await load('?studentIds=not-a-uuid')
+      expect(invalid.status).toBe(422)
+      expect(invalid.body.code).toBe('VALIDATION')
+    })
+  })
+
   it('permanently deletes each directory record for administrators only and leaves the others in place', async () => {
     await inTx(async () => {
       await insertAccount('delete-member@northbridge.test', 'member', null)

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { graphScopes } from '../types/entities'
 import {
   ConsentStatus,
   EndpointType,
@@ -111,6 +112,38 @@ export const profileMatchCorrectionSchema = z.object({
   matchStatus: z.enum(MatchStatus),
   reason: z.string().min(8).max(500)
 })
+
+function splitIds(value?: string) {
+  return value?.split(',').map((item) => item.trim()).filter(Boolean) ?? []
+}
+
+export const graphOverviewQuerySchema = z.object({
+  q: z.string().max(200).optional(),
+  nodeType: z.enum(EndpointType).optional(),
+  relationshipTypeId: uuidSchema.optional(),
+  scope: z.enum(graphScopes).optional(),
+  status: z.enum(['active', 'ended']).optional(),
+  studentIds: z.string().optional(),
+  groupIds: z.string().optional(),
+  among: z.union([z.boolean(), z.literal('1'), z.literal('0')]).optional()
+}).superRefine((value, ctx) => {
+  for (const key of ['studentIds', 'groupIds'] as const) {
+    const ids = splitIds(value[key])
+    if (ids.length > 20) ctx.addIssue({ code: 'custom', path: [key], message: 'Choose at most 20 records.' })
+    if (ids.some((id) => !uuidSchema.safeParse(id).success)) {
+      ctx.addIssue({ code: 'custom', path: [key], message: 'Ids must be comma-separated UUIDs.' })
+    }
+  }
+}).transform((value) => ({
+  q: value.q,
+  nodeType: value.nodeType,
+  relationshipTypeId: value.relationshipTypeId,
+  scope: value.scope,
+  status: value.status,
+  studentIds: splitIds(value.studentIds),
+  groupIds: splitIds(value.groupIds),
+  among: value.among === true || value.among === '1'
+}))
 
 export const searchFiltersSchema = paginationQuerySchema.extend({
   q: z.string().optional(),
