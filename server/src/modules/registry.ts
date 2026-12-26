@@ -10,6 +10,7 @@ import {
   studentModule,
   traitModule
 } from './entities'
+import { eventModule } from './events'
 import type { EntityModule } from './types'
 
 const modules: EntityModule[] = [
@@ -19,6 +20,7 @@ const modules: EntityModule[] = [
   groupModule,
   membershipModule,
   relationshipModule,
+  eventModule,
   categoryModule,
   relationshipTypeModule,
   groupRoleModule

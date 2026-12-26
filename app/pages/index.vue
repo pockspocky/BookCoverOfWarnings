@@ -6,10 +6,10 @@
     </PageHeader>
     <form class="mb-6" @submit.prevent="go">
       <label class="sr-only" for="dash-search">Global search</label>
-      <input id="dash-search" v-model="q" class="w-full border border-panel-border bg-panel px-4 py-3 text-lg" placeholder="Search across students, groups, traits, relationships…" />
+      <input id="dash-search" v-model="q" class="w-full border border-panel-border bg-panel px-4 py-3 text-lg" placeholder="Search across students, groups, traits, relationships, events…" />
     </form>
-    <div v-if="pending" class="grid gap-3 md:grid-cols-5"><div v-for="n in 5" :key="n" class="h-24 animate-pulse bg-ink-800" /></div>
-    <div v-else class="grid gap-3 md:grid-cols-5">
+    <div v-if="pending" class="grid gap-3 md:grid-cols-3 lg:grid-cols-6"><div v-for="n in 6" :key="n" class="h-24 animate-pulse bg-ink-800" /></div>
+    <div v-else class="grid gap-3 md:grid-cols-3 lg:grid-cols-6">
       <NuxtLink v-for="card in cards" :key="card.to" :to="card.to" class="border border-panel-border bg-panel p-4 hover:border-accent">
         <p class="mono-meta uppercase">{{ card.label }}</p>
         <p class="mt-2 text-3xl font-semibold">{{ card.value }}</p>
@@ -47,7 +47,7 @@ const { $api } = useNuxtApp()
 const q = ref('')
 const pending = ref(true)
 const recentError = ref('')
-const stats = ref({ students: 0, groups: 0, traits: 0, evidence: 0, relationships: 0 })
+const stats = ref({ students: 0, groups: 0, traits: 0, evidence: 0, relationships: 0, events: 0 })
 const recent = ref<RecentUpdate[]>([])
 
 const places: Record<string, string> = {
@@ -56,6 +56,7 @@ const places: Record<string, string> = {
   trait: 'Traits',
   evidence: 'Evidence',
   relationship: 'Relationships',
+  event: 'Events',
   group_membership: 'Groups',
   trait_category: 'Trait categories',
   relationship_type: 'Relationship types',
@@ -67,7 +68,8 @@ const cards = computed(() => [
   { label: 'Groups', value: stats.value.groups, to: '/groups' },
   { label: 'Traits', value: stats.value.traits, to: '/traits' },
   { label: 'Evidence', value: stats.value.evidence, to: '/evidence' },
-  { label: 'Relationships', value: stats.value.relationships, to: '/relationships' }
+  { label: 'Relationships', value: stats.value.relationships, to: '/relationships' },
+  { label: 'Events', value: stats.value.events, to: '/events' }
 ])
 
 function placeLabel(entityType: string) {

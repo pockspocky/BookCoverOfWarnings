@@ -56,6 +56,16 @@
             <p v-else class="text-sm text-ink-400">No ended memberships.</p>
           </section>
           <section class="border border-panel-border bg-panel p-4">
+            <h2 class="mb-3 text-sm font-semibold uppercase tracking-wider text-ink-400">Events</h2>
+            <ul v-if="events.length" class="space-y-2 text-sm">
+              <li v-for="item in events" :key="item.id">
+                <NuxtLink :to="`/events/${item.id}`" class="text-accent">{{ item.title }}</NuxtLink>
+                <span class="mono-meta ml-2">{{ formatEventWhen(item.startsAt, item.endsAt) }}</span>
+              </li>
+            </ul>
+            <p v-else class="text-sm text-ink-400">No published events.</p>
+          </section>
+          <section class="border border-panel-border bg-panel p-4">
             <h2 class="mb-3 text-sm font-semibold uppercase tracking-wider text-ink-400">Relationships</h2>
             <ul v-if="relationships.length" class="space-y-2 text-sm">
               <li v-for="rel in relationships" :key="rel.id">
@@ -116,6 +126,7 @@
 
 <script setup lang="ts">
 import { errorMessage } from '../../utils/errors'
+import { formatEventWhen } from '../../utils/events'
 
 const route = useRoute()
 const { $api } = useNuxtApp()
@@ -126,6 +137,7 @@ const error = ref('')
 const formError = ref('')
 const group = ref<Awaited<ReturnType<typeof $api.groups.get>> | null>(null)
 const relationships = ref<Awaited<ReturnType<typeof $api.groups.relationships>>['data']>([])
+const events = ref<Awaited<ReturnType<typeof $api.events.list>>['data']>([])
 const graph = ref<Awaited<ReturnType<typeof $api.graph.neighborhood>> | null>(null)
 const students = ref<Awaited<ReturnType<typeof $api.students.list>>['data']>([])
 const proposal = reactive({ studentId: '', roleName: '', startDate: '', endDate: '' })
@@ -152,6 +164,7 @@ async function load() {
   const id = String(route.params.id)
   group.value = await $api.groups.get(id)
   relationships.value = (await $api.groups.relationships(id)).data
+  events.value = (await $api.events.list({ groupId: id, pageSize: 50 })).data
   graph.value = await $api.graph.neighborhood('group', id, 1)
   students.value = (await $api.students.list({ pageSize: 50 })).data
   const activeIds = new Set(group.value.currentMembers.map((member) => member.id))
@@ -211,7 +224,7 @@ function askArchive() {
 function askDelete() {
   dialog.action = 'delete'
   dialog.title = 'Delete this group permanently?'
-  dialog.message = 'This removes the group, its memberships, and relationships that use this group. Students stay in the directory.'
+  dialog.message = 'This removes the group, its memberships, and relationships that use this group. Events keep the name. Students stay in the directory.'
   dialog.confirmLabel = 'Delete group'
   dialog.open = true
 }
@@ -280,7 +293,7 @@ async function removeGroup() {
   if (!group.value) return
   try {
     await $api.admin.deleteGroup(group.value.id)
-    toasts.push('Group deleted. Memberships and relationships that used this group were removed.', 'success')
+    toasts.push('Group deleted. Memberships and relationships that used this group were removed. Events that named this group kept the name.', 'success')
     allowLeave.value = true
     await navigateTo('/groups')
   } catch (err) {

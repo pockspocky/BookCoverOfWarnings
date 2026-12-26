@@ -35,9 +35,9 @@ info:
     - `POST /api/admin/students`, `/api/admin/traits`, `/api/admin/evidence`, `/api/admin/memberships`, and `/api/admin/relationships` publish immediately. They do not create a submission.
     - Those writes use the same validation and version check as approval. A supplied `baseVersion` that does not match returns `409` and does not write.
     - An administrator can publish a relationship that names a student while subject consent is still missing. Publication does not create that consent.
-    - Members receive `403`. Trait, evidence, and relationship creates from members stay on `POST /api/submissions`. Student creation is administrator-only.
+    - Members receive `403`. Trait, evidence, and relationship creates from members stay on `POST /api/submissions`. Student and event creation are administrator-only.
     - Published removal is archive. Archiving a trait keeps shared evidence and version history. Ending a membership sets `endDate` and keeps the row.
-    - `DELETE /api/admin/students/{id}`, `/relationships/{id}`, `/groups/{id}`, `/traits/{id}`, and `/evidence/{id}` permanently remove that record and the rows directly attached to it. Only an administrator can call them. Archive does not remove those attached rows. A trait delete keeps shared evidence. An evidence delete keeps citing traits. A relationship delete keeps the other direction. A group delete also removes memberships and relationships that use the group. A student delete also removes that student's traits, memberships, and relationships. Publishing a membership draws one active relationship from the group to the student.
+    - `DELETE /api/admin/students/{id}`, `/relationships/{id}`, `/groups/{id}`, `/traits/{id}`, `/evidence/{id}`, and `/events/{id}` permanently remove that record and the rows directly attached to it. Only an administrator can call them. Archive does not remove those attached rows. A trait delete keeps shared evidence. An evidence delete keeps citing traits. A relationship delete keeps the other direction. A group delete also removes memberships and relationships that use the group. A student delete also removes that student's traits, memberships, and relationships. Deleting a student or group keeps events that named them and rewrites those participants as named records. An event delete removes its participants. Publishing a membership draws one active relationship from the group to the student.
     - Request bodies for these routes do not include private self-description fields.
 servers:
   - url: "{apiBaseUrl}"
@@ -52,6 +52,7 @@ tags:
   - name: Evidence
   - name: Groups
   - name: Relationships
+  - name: Events
   - name: Search
   - name: Graph
   - name: Submissions
@@ -576,6 +577,61 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/RelationshipType"
+  /api/events:
+    get:
+      tags: [Events]
+      parameters:
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: includeArchived
+          in: query
+          schema: { type: boolean }
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - name: studentId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: groupId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Published events. Members can read them. Only administrators can create or edit them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventPage"
+  /api/events/{id}:
+    get:
+      tags: [Events]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Event detail, participants, script, and version history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventDetail"
+  /api/events/{id}/history:
+    get:
+      tags: [Events]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Revision timeline for this event.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/VersionHistoryEntry"
   /api/search:
     get:
       tags: [Search]
@@ -1454,6 +1510,71 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/IdMutation"
+  /api/admin/events:
+    post:
+      tags: [Admin]
+      description: Administrators publish an event immediately. Members receive 403. The body includes participants and an ordered script of dialogue and action.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EventWrite"
+      responses:
+        "200":
+          description: Published event.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventMutation"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Validation"
+  /api/admin/events/{id}:
+    patch:
+      tags: [Admin]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EventChange"
+      responses:
+        "200":
+          description: Updated event and a new version history row.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventMutation"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [Admin]
+      description: Permanently deletes the event and its participants.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Event deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedMutation"
+  /api/admin/events/{id}/archive:
+    post:
+      tags: [Admin]
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Archived.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdMutation"
   /api/admin/traits:
     post:
       tags: [Admin]
@@ -1720,7 +1841,7 @@ components:
       enum: [pending, awaiting_consent, approved, rejected]
     EntityType:
       type: string
-      enum: [student, trait, evidence, group, group_membership, group_role, relationship, trait_category, relationship_type]
+      enum: [student, trait, evidence, group, group_membership, group_role, relationship, trait_category, relationship_type, event]
     UserAccount:
       type: object
       required: [id, email, emailVerified, role, matchedStudentId, matchStatus, createdAt, updatedAt]
@@ -2181,13 +2302,14 @@ components:
           items: { $ref: "#/components/schemas/GraphEdge" }
     DashboardStats:
       type: object
-      required: [students, groups, traits, evidence, relationships]
+      required: [students, groups, traits, evidence, relationships, events]
       properties:
         students: { type: integer }
         groups: { type: integer }
         traits: { type: integer }
         evidence: { type: integer }
         relationships: { type: integer }
+        events: { type: integer }
     RecentUpdate:
       type: object
       required: [id, entityType, title, href, summary, occurredAt]
@@ -2269,6 +2391,108 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/GroupMembership"
+        message: { type: string }
+    EventParticipant:
+      type: object
+      required: [id, eventId, kind, studentId, groupId, displayName, role, sortOrder]
+      properties:
+        id: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        kind: { type: string, enum: [student, group, named] }
+        studentId: { type: [string, "null"], format: uuid }
+        groupId: { type: [string, "null"], format: uuid }
+        displayName: { type: string }
+        role: { type: [string, "null"] }
+        sortOrder: { type: integer }
+    EventScriptStep:
+      oneOf:
+        - type: object
+          required: [id, kind, speakerParticipantId, line]
+          properties:
+            id: { type: string, format: uuid }
+            kind: { type: string, const: dialogue }
+            speakerParticipantId: { type: string, format: uuid }
+            line: { type: string }
+        - type: object
+          required: [id, kind, actorParticipantId, text]
+          properties:
+            id: { type: string, format: uuid }
+            kind: { type: string, const: action }
+            actorParticipantId: { type: [string, "null"], format: uuid }
+            text: { type: string }
+    EventWrite:
+      type: object
+      required: [title, startsAt, motivation, description, participants, script]
+      properties:
+        title: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, "null"], format: date-time }
+        motivation: { type: string }
+        description: { type: string }
+        participants:
+          type: array
+          items:
+            type: object
+            required: [id, kind]
+            properties:
+              id: { type: string, format: uuid }
+              kind: { type: string, enum: [student, group, named] }
+              studentId: { type: [string, "null"], format: uuid }
+              groupId: { type: [string, "null"], format: uuid }
+              displayName: { type: string }
+              role: { type: [string, "null"] }
+        script:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventScriptStep"
+    EventChange:
+      allOf:
+        - $ref: "#/components/schemas/EventWrite"
+        - type: object
+          required: [baseVersion]
+          properties:
+            baseVersion: { type: integer }
+    EventDetail:
+      type: object
+      required: [id, title, startsAt, endsAt, motivation, description, script, status, currentVersion, createdAt, updatedAt, participants, history]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, "null"], format: date-time }
+        motivation: { type: string }
+        description: { type: string }
+        script:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventScriptStep"
+        status: { $ref: "#/components/schemas/RecordStatus" }
+        currentVersion: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        participants:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventParticipant"
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/VersionHistoryEntry"
+    EventPage:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventDetail"
+        meta: { $ref: "#/components/schemas/PaginationMeta" }
+    EventMutation:
+      type: object
+      required: [data, message]
+      properties:
+        data:
+          $ref: "#/components/schemas/EventDetail"
         message: { type: string }
     RelationshipPublishResult:
       type: object

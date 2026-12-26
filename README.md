@@ -71,7 +71,8 @@ npm run preview
 - Private self-description is absent from directory pages, search, graph payloads, admin review, audit, and logs.
 - Account-to-student matching is a roster import or an explicit correction, not a guess from similar names.
 - Archiving a trait removes the trait-evidence link and keeps the evidence.
-- An administrator can permanently delete one student, relationship, group, trait, or evidence record. Delete also removes rows directly attached to that record, including a group's memberships and relationships. Archive leaves those rows in place. Adding a group member draws a relationship from the group to that student.
+- An administrator can permanently delete one student, relationship, group, trait, evidence, or event record. Delete also removes rows directly attached to that record, including a group's memberships and relationships, and an event's participants. Archive leaves those rows in place. Adding a group member draws a relationship from the group to that student.
+- Events are administrator-published. Each event stores participants, time, motivation, description, and an ordered script of dialogue and action. Members can read published events.
 
 ## Documentation
 

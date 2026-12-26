@@ -60,6 +60,14 @@ Directional polymorphic link. There is **no unique constraint** on `(source_id, 
 
 Any student endpoint requires that student's consent before approval can publish the relationship.
 
+## Event and EventParticipant
+
+Events are administrator-created. Members can read published events. An event has `title`, `startsAt`, `endsAt` nullable, Markdown `motivation` and `description`, an ordered `script`, `status`, and `currentVersion`.
+
+A script step is either dialogue (`speakerParticipantId`, `line`) or action (`text`, optional `actorParticipantId`). Speakers and actors must be participants on that event.
+
+Participants are `student`, `group`, or `named`. A student or group participant stores the directory id. A named participant stores `displayName` and no directory id. The same student or group appears at most once on an event. Deleting a student or group rewrites matching participants as named records and keeps the event and script. Deleting an event removes its participants.
+
 ## Version history and audit
 
 `record_revisions` stores `version`, `previousValues`, `newValues`, `changedAt`, `effectiveDate`, and `changedByUserId`. Private keys are removed before insert.
@@ -82,4 +90,4 @@ Graph nodes are `{ id, type, label, graduationYear?, status? }` where `id` is `s
 
 ## Permanent deletion
 
-Administrators can permanently delete one student, relationship, group, trait, or evidence record. Archive does not remove related rows. A delete removes that record, its revisions, its search row, and records that exist only as a direct attachment: trait-evidence links, evidence attachments, memberships, a student's traits, and relationships that use a deleted student or group as an endpoint. Shared evidence stays when a trait or student is deleted. Citing traits stay when evidence is deleted. A mirrored relationship stays when one direction is deleted. Publishing a membership draws one active relationship from the group to the student. A matched account is unmatched and kept.
+Administrators can permanently delete one student, relationship, group, trait, evidence, or event record. Archive does not remove related rows. A delete removes that record, its revisions, its search row, and records that exist only as a direct attachment: trait-evidence links, evidence attachments, memberships, a student's traits, relationships that use a deleted student or group as an endpoint, and an event's participants. Shared evidence stays when a trait or student is deleted. Citing traits stay when evidence is deleted. A mirrored relationship stays when one direction is deleted. Events that named a deleted student or group stay, with those participants rewritten as names. Publishing a membership draws one active relationship from the group to the student. A matched account is unmatched and kept.

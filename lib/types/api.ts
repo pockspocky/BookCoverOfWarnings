@@ -5,6 +5,9 @@ import type {
   CreateSubmissionPayload,
   DashboardStats,
   AttachmentUploadAuthorization,
+  EventChangePayload,
+  EventDetail,
+  EventWritePayload,
   EvidenceDetail,
   GroupDetail,
   AuthProviders,
@@ -43,6 +46,7 @@ export interface ListQuery {
   page?: number
   pageSize?: number
   sort?: string
+  studentId?: string
   graduationYear?: number
   categoryId?: string
   groupId?: string
@@ -102,6 +106,11 @@ export interface ApiClient {
     history(id: string): Promise<import('./entities').VersionHistoryEntry[]>
     types(): Promise<RelationshipType[]>
   }
+  events: {
+    list(query?: ListQuery): Promise<Paginated<EventDetail>>
+    get(id: string): Promise<EventDetail>
+    history(id: string): Promise<import('./entities').VersionHistoryEntry[]>
+  }
   search: {
     query(filters: SearchFilters): Promise<Paginated<SearchHit>>
   }
@@ -155,6 +164,10 @@ export interface ApiClient {
     patchMembership(id: string, payload: { endDate: string }): Promise<MutationResult<GroupMembership>>
     createRelationship(payload: CreateRelationshipPayload): Promise<MutationResult<RelationshipDetail | RelationshipDetail[]>>
     patchRelationship(id: string, payload: { generalComment?: string; startDate?: string | null; endDate?: string | null; status?: RelationshipStatus; baseVersion: number }): Promise<MutationResult<RelationshipDetail>>
+    createEvent(payload: EventWritePayload): Promise<MutationResult<EventDetail>>
+    patchEvent(id: string, payload: EventChangePayload): Promise<MutationResult<EventDetail>>
+    archiveEvent(id: string): Promise<MutationResult<{ id: string }>>
+    deleteEvent(id: string): Promise<MutationResult<{ id: string; deleted: true }>>
     accounts(): Promise<Paginated<AuthUser['account']>>
     createAdministrator(payload: { email: string; password: string }): Promise<MutationResult<AuthUser['account']>>
   }

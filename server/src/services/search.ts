@@ -2,10 +2,10 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { SearchFilters, SearchHit } from '../../../lib/types'
 import type { EntityType } from '../../../lib/types/enums'
 import type { Database } from '../db/client'
-import { evidence, groups, relationships, searchDocuments, students, traits } from '../db/schema'
+import { events, evidence, groups, relationships, searchDocuments, students, traits } from '../db/schema'
 import { likePattern, pageWindow } from '../util'
 
-const searchable = ['student', 'trait', 'evidence', 'group', 'relationship'] as const
+const searchable = ['student', 'trait', 'evidence', 'group', 'relationship', 'event'] as const
 
 function compatible(type: EntityType, filters: SearchFilters) {
   if (!searchable.includes(type as typeof searchable[number])) return false
@@ -17,7 +17,7 @@ function compatible(type: EntityType, filters: SearchFilters) {
   if (filters.relationshipTypeId && type !== 'relationship') return false
   if ((filters.endpointId || filters.endpointType) && type !== 'relationship') return false
   if (filters.groupName && type !== 'student' && type !== 'group') return false
-  if ((filters.fromDate || filters.toDate) && type !== 'evidence' && type !== 'trait' && type !== 'relationship') return false
+  if ((filters.fromDate || filters.toDate) && type !== 'evidence' && type !== 'trait' && type !== 'relationship' && type !== 'event') return false
   return true
 }
 
@@ -27,6 +27,7 @@ async function idsFor(db: Database, type: EntityType, filters: SearchFilters) {
   if (type === 'evidence') return evidenceIds(db, filters)
   if (type === 'group') return groupIds(db, filters)
   if (type === 'relationship') return relationshipIds(db, filters)
+  if (type === 'event') return eventIds(db, filters)
   return []
 }
 
@@ -152,6 +153,20 @@ async function relationshipIds(db: Database, filters: SearchFilters) {
     )`)
   }
   const rows = await db.select({ id: relationships.id }).from(relationships).where(and(...parts))
+  return rows.map((row) => row.id)
+}
+
+async function eventIds(db: Database, filters: SearchFilters) {
+  const parts = [archived(filters, sql`${events.status}`)]
+  if (filters.fromDate) parts.push(sql`${events.startsAt} >= ${`${filters.fromDate.slice(0, 10)}T00:00:00.000Z`}`)
+  if (filters.toDate) parts.push(sql`${events.startsAt} <= ${`${filters.toDate.slice(0, 10)}T23:59:59.999Z`}`)
+  if (filters.studentId) {
+    parts.push(sql`exists (select 1 from event_participants p where p.event_id = ${events.id} and p.student_id = ${filters.studentId})`)
+  }
+  if (filters.groupId) {
+    parts.push(sql`exists (select 1 from event_participants p where p.event_id = ${events.id} and p.group_id = ${filters.groupId})`)
+  }
+  const rows = await db.select({ id: events.id }).from(events).where(and(...parts))
   return rows.map((row) => row.id)
 }
 

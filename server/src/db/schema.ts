@@ -148,6 +148,30 @@ export const relationshipTypes = pgTable('relationship_types', {
   ...timestamps
 })
 
+export const events = pgTable('events', {
+  id: uuid('id').primaryKey(),
+  title: text('title').notNull(),
+  startsAt: timestamp('starts_at', { withTimezone: true, mode: 'date' }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true, mode: 'date' }),
+  motivation: text('motivation').notNull().default(''),
+  description: text('description').notNull().default(''),
+  script: jsonb('script').$type<Array<Record<string, unknown>>>().notNull(),
+  status: text('status').notNull(),
+  currentVersion: integer('current_version').notNull().default(1),
+  ...timestamps
+})
+
+export const eventParticipants = pgTable('event_participants', {
+  id: uuid('id').primaryKey(),
+  eventId: uuid('event_id').notNull().references(() => events.id),
+  kind: text('kind').notNull(),
+  studentId: uuid('student_id').references(() => students.id),
+  groupId: uuid('group_id').references(() => groups.id),
+  displayName: text('display_name').notNull().default(''),
+  role: text('role'),
+  sortOrder: integer('sort_order').notNull()
+})
+
 export const relationships = pgTable('relationships', {
   id: uuid('id').primaryKey(),
   sourceType: text('source_type').notNull(),

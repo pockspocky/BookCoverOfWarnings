@@ -6,6 +6,7 @@ import { renderMarkdown } from '../../app/utils/markdown'
 import { credentialsAreEmpty } from '../../lib/auth/anonymous'
 import {
   createRelationshipSchema,
+  eventWriteSchema,
   httpsUrlSchema,
   privateProfilePatchSchema,
   schoolEmailSchema
@@ -41,6 +42,32 @@ describe('schemas and presentation guards', () => {
     expect(namedType.success).toBe(true)
     expect(httpsUrlSchema.safeParse('http://records.northbridge.test/file').success).toBe(false)
     expect(httpsUrlSchema.safeParse('https://records.northbridge.test/file').success).toBe(true)
+  })
+
+  it('rejects invalid event participants, script speakers, and end times', () => {
+    const participantId = '11111111-1111-4111-8111-111111111111'
+    const speakerId = '22222222-2222-4222-8222-222222222222'
+    const base = {
+      title: 'Hall meeting',
+      startsAt: '2026-03-01T15:00:00.000Z',
+      motivation: 'Record the meeting.',
+      description: 'A short account.',
+      participants: [{ id: participantId, kind: 'named', displayName: 'Narrator' }],
+      script: [{ id: '33333333-3333-4333-8333-333333333333', kind: 'dialogue', speakerParticipantId: participantId, line: 'We should start.' }]
+    }
+    expect(eventWriteSchema.safeParse(base).success).toBe(true)
+    expect(eventWriteSchema.safeParse({
+      ...base,
+      participants: [{ id: participantId, kind: 'visitor', displayName: 'Unknown' }]
+    }).success).toBe(false)
+    expect(eventWriteSchema.safeParse({
+      ...base,
+      script: [{ id: '33333333-3333-4333-8333-333333333333', kind: 'dialogue', speakerParticipantId: speakerId, line: 'Missing speaker.' }]
+    }).success).toBe(false)
+    expect(eventWriteSchema.safeParse({
+      ...base,
+      endsAt: '2026-03-01T14:00:00.000Z'
+    }).success).toBe(false)
   })
 
   it('allows custom self-description text only for Other', () => {

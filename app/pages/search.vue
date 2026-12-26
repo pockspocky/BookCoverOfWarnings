@@ -95,7 +95,7 @@ const categories = ref<Awaited<ReturnType<typeof $api.traits.categories>>>([])
 const groups = ref<Awaited<ReturnType<typeof $api.groups.list>>['data']>([])
 const students = ref<Awaited<ReturnType<typeof $api.students.list>>['data']>([])
 const types = ref<Awaited<ReturnType<typeof $api.relationships.types>>>([])
-const entityTypeOptions: EntityType[] = ['student', 'trait', 'group', 'relationship', 'evidence']
+const entityTypeOptions: EntityType[] = ['student', 'trait', 'group', 'relationship', 'evidence', 'event']
 const form = reactive({
   q: typeof route.query.q === 'string' ? route.query.q : '',
   graduationYear: '',

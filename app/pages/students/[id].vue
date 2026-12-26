@@ -49,6 +49,16 @@
             </ul>
           </div>
           <div class="border border-panel-border bg-panel p-4">
+            <h2 class="mb-3 text-sm font-semibold uppercase tracking-wider text-ink-400">Events</h2>
+            <ul v-if="events.length" class="space-y-2 text-sm">
+              <li v-for="item in events" :key="item.id">
+                <NuxtLink :to="`/events/${item.id}`" class="text-accent">{{ item.title }}</NuxtLink>
+                <span class="mono-meta ml-2">{{ formatEventWhen(item.startsAt, item.endsAt) }}</span>
+              </li>
+            </ul>
+            <p v-else class="text-sm text-ink-400">No published events.</p>
+          </div>
+          <div class="border border-panel-border bg-panel p-4">
             <h2 class="mb-3 text-sm font-semibold uppercase tracking-wider text-ink-400">Relationships</h2>
             <ul class="space-y-2 text-sm">
               <li v-for="rel in relationships" :key="rel.id">
@@ -80,6 +90,7 @@
 
 <script setup lang="ts">
 import { errorMessage } from '../../utils/errors'
+import { formatEventWhen } from '../../utils/events'
 
 const route = useRoute()
 const { $api } = useNuxtApp()
@@ -88,6 +99,7 @@ const toasts = useToastStore()
 const pending = ref(true)
 const student = ref<Awaited<ReturnType<typeof $api.students.get>> | null>(null)
 const relationships = ref<Awaited<ReturnType<typeof $api.students.relationships>>['data']>([])
+const events = ref<Awaited<ReturnType<typeof $api.events.list>>['data']>([])
 const graph = ref<Awaited<ReturnType<typeof $api.graph.neighborhood>> | null>(null)
 const showCorrection = ref(false)
 const correction = ref('')
@@ -111,6 +123,7 @@ async function load() {
   const id = String(route.params.id)
   student.value = await $api.students.get(id)
   relationships.value = (await $api.students.relationships(id)).data
+  events.value = (await $api.events.list({ studentId: id, pageSize: 50 })).data
   graph.value = await $api.graph.neighborhood('student', id, 1)
   fillDraft()
 }
@@ -140,7 +153,7 @@ function askArchive() {
 function askDelete() {
   dialog.action = 'delete'
   dialog.title = 'Delete this student permanently?'
-  dialog.message = 'This removes the student, private profile, roster link, memberships, traits, and relationships that use this student. Groups, evidence, and the login account stay. The account is unmatched.'
+  dialog.message = 'This removes the student, private profile, roster link, memberships, traits, and relationships that use this student. Events keep the name. Groups, evidence, and the login account stay. The account is unmatched.'
   dialog.confirmLabel = 'Delete student'
   dialog.open = true
 }
@@ -188,7 +201,7 @@ async function remove() {
   if (!student.value) return
   try {
     await $api.admin.deleteStudent(student.value.id)
-    toasts.push('Student deleted. Traits, memberships, and relationships that used this student were removed.', 'success')
+    toasts.push('Student deleted. Traits, memberships, and relationships that used this student were removed. Events that named this student kept the name.', 'success')
     allowLeave.value = true
     await navigateTo('/students')
   } catch (err) {
