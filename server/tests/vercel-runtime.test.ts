@@ -120,8 +120,9 @@ describe('serverless pool', () => {
 describe('migration files', () => {
   it('reads the drizzle directory in filename order', () => {
     const files = readDiskMigrations()
-    expect(files.map((file) => file.id)).toEqual(['0001_init.sql', '0002_identity.sql'])
+    expect(files.map((file) => file.id)).toEqual(['0001_init.sql', '0002_identity.sql', '0003_events.sql'])
     expect(files[0]?.source).toContain('create table students')
     expect(files[1]?.source).toContain('oidc_transactions')
+    expect(files[2]?.source).toContain('create table events')
   })
 })

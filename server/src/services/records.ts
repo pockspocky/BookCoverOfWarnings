@@ -57,6 +57,7 @@ export function hrefFor(entityType: string, entityId: string) {
   if (entityType === 'evidence') return `/evidence/${entityId}`
   if (entityType === 'group') return `/groups/${entityId}`
   if (entityType === 'relationship') return `/relationships/${entityId}`
+  if (entityType === 'event') return `/events/${entityId}`
   if (entityType === 'group_membership') return `/groups/${entityId}`
   return `/${entityType}/${entityId}`
 }

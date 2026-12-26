@@ -20,7 +20,7 @@
         <header class="flex items-center justify-between gap-3 border-b border-panel-border bg-ink-900/60 px-4 py-3">
           <form class="flex min-w-0 flex-1 max-w-xl" @submit.prevent="goSearch">
             <label class="sr-only" for="global-search">Search</label>
-            <input id="global-search" v-model="q" class="w-full border border-panel-border bg-ink-950 px-3 py-2 text-sm" placeholder="Search students, groups, traits…" />
+            <input id="global-search" v-model="q" class="w-full border border-panel-border bg-ink-950 px-3 py-2 text-sm" placeholder="Search students, groups, events…" />
           </form>
           <div class="flex items-center gap-2">
             <button data-testid="theme-toggle" class="border border-panel-border px-2 py-1 text-xs" type="button" @click="theme.toggle()">{{ theme.mode === 'dark' ? 'Light' : 'Dark' }}</button>
@@ -52,6 +52,7 @@ const links = computed(() => [
   { to: '/traits', label: 'Traits' },
   { to: '/evidence', label: 'Evidence' },
   { to: '/relationships', label: 'Relationships' },
+  { to: '/events', label: 'Events' },
   { to: '/graph', label: 'Graph' },
   { to: '/search', label: 'Advanced search' },
   { to: '/me/submissions', label: 'My submissions' },

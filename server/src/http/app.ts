@@ -40,6 +40,7 @@ import {
 import {
   dashboardStats,
   evidenceTraits,
+  getEvent,
   getEvidence,
   getGroup,
   getTrait,
@@ -49,6 +50,7 @@ import {
   historyFor,
   listAccounts,
   listCategories,
+  listEvents,
   listEvidence,
   listGroups,
   listRelationshipTypes,
@@ -502,6 +504,29 @@ export function createApp(deps: AppDeps) {
     return c.json(await listRelationshipTypes(deps.db))
   })
 
+  app.get('/api/events', async (c) => {
+    requireActor(c)
+    const query = parseQuery(paginationQuerySchema.extend({
+      q: z.string().optional(),
+      includeArchived: z.boolean().optional(),
+      fromDate: z.string().optional(),
+      toDate: z.string().optional(),
+      studentId: uuidSchema.optional(),
+      groupId: uuidSchema.optional()
+    }), c.req.query())
+    return c.json(await listEvents(deps.db, query))
+  })
+  app.get('/api/events/:id', async (c) => {
+    requireActor(c)
+    return c.json(await getEvent(deps.db, pathId(c.req.param('id'))))
+  })
+  app.get('/api/events/:id/history', async (c) => {
+    requireActor(c)
+    const id = pathId(c.req.param('id'))
+    await getEvent(deps.db, id)
+    return c.json(await historyFor(deps.db, 'event', id))
+  })
+
   app.get('/api/search', async (c) => {
     const actor = requireActor(c)
     await enforceRateLimit(deps.db, actor.id, 'search', deps.searchRateLimit, deps.searchWindowSeconds)
@@ -849,6 +874,40 @@ export function createApp(deps: AppDeps) {
     return c.json({ data: { id }, message: 'Relationship archived.' })
   })
   registerAdminDelete(app, deps, '/api/admin/relationships/:id', 'relationship')
+  app.post('/api/admin/events', async (c) => {
+    const actor = requireActor(c)
+    requireAdmin(actor)
+    const ids = await publishAdminChange(deps.db, actor, {
+      entityType: 'event',
+      operation: 'create',
+      targetEntityId: null,
+      body: await c.req.json().catch(() => null)
+    })
+    const id = ids[0]
+    if (!id) throw ApiError.validation('Publication did not create a record.')
+    return c.json({ data: await getEvent(deps.db, id), message: 'Event published.' })
+  })
+  app.patch('/api/admin/events/:id', async (c) => {
+    const actor = requireActor(c)
+    requireAdmin(actor)
+    const id = pathId(c.req.param('id'))
+    await publishAdminChange(deps.db, actor, {
+      entityType: 'event',
+      operation: 'update',
+      targetEntityId: id,
+      body: await c.req.json().catch(() => null),
+      requireBaseVersion: true
+    })
+    return c.json({ data: await getEvent(deps.db, id), message: 'Event updated.' })
+  })
+  app.post('/api/admin/events/:id/archive', async (c) => {
+    const actor = requireActor(c)
+    requireAdmin(actor)
+    const id = pathId(c.req.param('id'))
+    await archiveAdminRecord(deps.db, actor, 'event', id)
+    return c.json({ data: { id }, message: 'Event archived.' })
+  })
+  registerAdminDelete(app, deps, '/api/admin/events/:id', 'event')
   app.post('/api/admin/profile-matches/:userId/correct', async (c) => {
     const actor = requireActor(c)
     const account = await correctProfileMatch(deps.db, actor, pathId(c.req.param('userId')), await c.req.json().catch(() => null))

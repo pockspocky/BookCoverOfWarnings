@@ -1,5 +1,7 @@
 import type {
   ConsentGrant,
+  DirectoryEvent,
+  EventParticipant,
   Evidence,
   GraphNeighborhood,
   Group,
@@ -102,6 +104,41 @@ export interface RelationshipDetail extends Relationship {
   consent: ConsentGrant[]
 }
 
+export interface EventDetail extends DirectoryEvent {
+  participants: EventParticipant[]
+  history: VersionHistoryEntry[]
+}
+
+export interface EventWriteParticipant {
+  id: string
+  kind: EventParticipant['kind']
+  studentId?: string | null
+  groupId?: string | null
+  displayName?: string
+  role?: string | null
+}
+
+export interface EventWritePayload {
+  title: string
+  startsAt: string
+  endsAt?: string | null
+  motivation: string
+  description: string
+  participants: EventWriteParticipant[]
+  script: DirectoryEvent['script']
+}
+
+export interface EventChangePayload {
+  title?: string
+  startsAt?: string
+  endsAt?: string | null
+  motivation?: string
+  description?: string
+  participants?: EventWriteParticipant[]
+  script?: DirectoryEvent['script']
+  baseVersion: number
+}
+
 export interface SearchFilters {
   q?: string
   studentId?: string
@@ -139,6 +176,7 @@ export interface DashboardStats {
   traits: number
   evidence: number
   relationships: number
+  events: number
 }
 
 export interface RecentUpdate {

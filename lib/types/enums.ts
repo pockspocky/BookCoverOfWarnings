@@ -64,9 +64,23 @@ export const EntityType = {
   group_role: 'group_role',
   relationship: 'relationship',
   trait_category: 'trait_category',
-  relationship_type: 'relationship_type'
+  relationship_type: 'relationship_type',
+  event: 'event'
 } as const
 export type EntityType = (typeof EntityType)[keyof typeof EntityType]
+
+export const EventParticipantKind = {
+  student: 'student',
+  group: 'group',
+  named: 'named'
+} as const
+export type EventParticipantKind = (typeof EventParticipantKind)[keyof typeof EventParticipantKind]
+
+export const EventScriptStepKind = {
+  dialogue: 'dialogue',
+  action: 'action'
+} as const
+export type EventScriptStepKind = (typeof EventScriptStepKind)[keyof typeof EventScriptStepKind]
 
 export const ConsentStatus = {
   granted: 'granted',

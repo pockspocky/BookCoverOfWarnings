@@ -7,6 +7,9 @@ import type {
   CreateRelationshipPayload,
   CreateSubmissionPayload,
   DashboardStats,
+  EventChangePayload,
+  EventDetail,
+  EventWritePayload,
   Evidence,
   EvidenceDetail,
   GraphNeighborhood,
@@ -176,6 +179,12 @@ export class HttpApiClient implements ApiClient {
     types: () => this.request<RelationshipType[]>('GET', '/api/relationship-types')
   }
 
+  events = {
+    list: (query?: ListQuery) => this.request<Paginated<EventDetail>>('GET', `/api/events${toQuery(query ?? {})}`),
+    get: (id: string) => this.request<EventDetail>('GET', `/api/events/${id}`),
+    history: (id: string) => this.request<VersionHistoryEntry[]>('GET', `/api/events/${id}/history`)
+  }
+
   search = {
     query: (filters: SearchFilters) => this.request<Paginated<SearchHit>>('GET', `/api/search${toQuery(filters)}`)
   }
@@ -233,6 +242,10 @@ export class HttpApiClient implements ApiClient {
     patchMembership: (id: string, payload: { endDate: string }) => this.request<MutationResult<GroupMembership>>('PATCH', `/api/admin/memberships/${id}`, payload),
     createRelationship: (payload: CreateRelationshipPayload) => this.request<MutationResult<RelationshipDetail | RelationshipDetail[]>>('POST', '/api/admin/relationships', payload),
     patchRelationship: (id: string, payload: { generalComment?: string; startDate?: string | null; endDate?: string | null; status?: RelationshipStatus; baseVersion: number }) => this.request<MutationResult<RelationshipDetail>>('PATCH', `/api/admin/relationships/${id}`, payload),
+    createEvent: (payload: EventWritePayload) => this.request<MutationResult<EventDetail>>('POST', '/api/admin/events', payload),
+    patchEvent: (id: string, payload: EventChangePayload) => this.request<MutationResult<EventDetail>>('PATCH', `/api/admin/events/${id}`, payload),
+    archiveEvent: (id: string) => this.request<MutationResult<{ id: string }>>('POST', `/api/admin/events/${id}/archive`),
+    deleteEvent: (id: string) => this.request<MutationResult<{ id: string; deleted: true }>>('DELETE', `/api/admin/events/${id}`),
     accounts: () => this.request<Paginated<AuthUser['account']>>('GET', '/api/admin/accounts'),
     createAdministrator: (payload: { email: string; password: string }) => this.request<MutationResult<AuthUser['account']>>('POST', '/api/admin/administrators', payload)
   }

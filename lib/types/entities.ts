@@ -5,6 +5,7 @@ import type {
   MatchStatus,
   RecordStatus,
   RelationshipStatus,
+  EventParticipantKind,
   SexualityPreset,
   SubmissionOperation,
   SubmissionStatus,
@@ -130,6 +131,33 @@ export interface Relationship extends Timestamps {
   startDate: string | null
   endDate: string | null
   status: RelationshipStatus
+  currentVersion: number
+}
+
+export interface EventParticipant {
+  id: string
+  eventId: string
+  kind: EventParticipantKind
+  studentId: string | null
+  groupId: string | null
+  displayName: string
+  role: string | null
+  sortOrder: number
+}
+
+export type EventScriptStep =
+  | { id: string; kind: 'dialogue'; speakerParticipantId: string; line: string }
+  | { id: string; kind: 'action'; actorParticipantId: string | null; text: string }
+
+export interface DirectoryEvent extends Timestamps {
+  id: string
+  title: string
+  startsAt: string
+  endsAt: string | null
+  motivation: string
+  description: string
+  script: EventScriptStep[]
+  status: RecordStatus
   currentVersion: number
 }
 

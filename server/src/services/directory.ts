@@ -1,5 +1,9 @@
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type {
+  DirectoryEvent,
+  EventDetail,
+  EventParticipant,
+  EventScriptStep,
   Evidence,
   EvidenceDetail,
   Group,
@@ -23,6 +27,8 @@ import type { Database } from '../db/client'
 import {
   accounts,
   consentGrants,
+  eventParticipants,
+  events as eventRecords,
   evidence,
   evidenceAttachments,
   groupMemberships,
@@ -39,6 +45,7 @@ import {
 import { stripPrivate } from '../privacy/strip'
 import { dateOnly, iso, likePattern, pageWindow } from '../util'
 import { describeRevision } from './revision-summary'
+import { parseStoredScript, presentParticipant } from '../modules/events'
 import { changedAtIso, hrefFor, revisionTitle } from './records'
 
 export type Viewer = { role: UserRole }
@@ -588,18 +595,90 @@ export async function relationshipsFor(db: Database, type: 'student' | 'group', 
   return { data, meta: { page: window.page, pageSize: window.pageSize, total: window.total, totalPages: window.totalPages } }
 }
 
+function presentEvent(row: typeof eventRecords.$inferSelect, script: EventScriptStep[]): DirectoryEvent {
+  return {
+    id: row.id,
+    title: row.title,
+    startsAt: iso(row.startsAt),
+    endsAt: row.endsAt ? iso(row.endsAt) : null,
+    motivation: row.motivation,
+    description: row.description,
+    script,
+    status: row.status as DirectoryEvent['status'],
+    currentVersion: row.currentVersion,
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt)
+  }
+}
+
+async function participantsFor(db: Database, eventId: string): Promise<EventParticipant[]> {
+  const rows = await db.select().from(eventParticipants).where(eq(eventParticipants.eventId, eventId))
+  const presented: EventParticipant[] = []
+  for (const row of rows.sort((left, right) => left.sortOrder - right.sortOrder)) {
+    presented.push(await presentParticipant(db, row))
+  }
+  return presented
+}
+
+async function eventDetail(db: Database, row: typeof eventRecords.$inferSelect, includeHistory: boolean): Promise<EventDetail> {
+  return {
+    ...presentEvent(row, parseStoredScript(row.script)),
+    participants: await participantsFor(db, row.id),
+    history: includeHistory ? await historyFor(db, 'event', row.id) : []
+  }
+}
+
+export async function listEvents(db: Database, query: {
+  q?: string
+  page: number
+  pageSize: number
+  includeArchived?: boolean
+  fromDate?: string
+  toDate?: string
+  studentId?: string
+  groupId?: string
+}) {
+  const filters = []
+  if (!query.includeArchived) filters.push(eq(eventRecords.status, 'active'))
+  if (query.q) filters.push(sql`${eventRecords.title} ilike ${likePattern(query.q)} escape '\\'`)
+  if (query.fromDate) filters.push(sql`${eventRecords.startsAt} >= ${`${query.fromDate.slice(0, 10)}T00:00:00.000Z`}`)
+  if (query.toDate) filters.push(sql`${eventRecords.startsAt} <= ${`${query.toDate.slice(0, 10)}T23:59:59.999Z`}`)
+  if (query.studentId) {
+    filters.push(sql`exists (select 1 from event_participants p where p.event_id = ${eventRecords.id} and p.student_id = ${query.studentId})`)
+  }
+  if (query.groupId) {
+    filters.push(sql`exists (select 1 from event_participants p where p.event_id = ${eventRecords.id} and p.group_id = ${query.groupId})`)
+  }
+  const where = filters.length ? and(...filters) : undefined
+  const totals = await db.select({ total: count() }).from(eventRecords).where(where)
+  const window = pageWindow(Number(totals[0]?.total ?? 0), query.page, query.pageSize)
+  const rows = await db.select().from(eventRecords).where(where).orderBy(desc(eventRecords.startsAt)).limit(query.pageSize).offset(window.offset)
+  const data: EventDetail[] = []
+  for (const row of rows) data.push(await eventDetail(db, row, false))
+  return { data, meta: { page: window.page, pageSize: window.pageSize, total: window.total, totalPages: window.totalPages } }
+}
+
+export async function getEvent(db: Database, id: string): Promise<EventDetail> {
+  const rows = await db.select().from(eventRecords).where(eq(eventRecords.id, id)).limit(1)
+  const row = rows[0]
+  if (!row) throw ApiError.notFound()
+  return eventDetail(db, row, true)
+}
+
 export async function dashboardStats(db: Database) {
   const [studentCount] = await db.select({ total: count() }).from(students).where(isNull(students.archivedAt))
   const [groupCount] = await db.select({ total: count() }).from(groups).where(eq(groups.status, 'active'))
   const [traitCount] = await db.select({ total: count() }).from(traits).where(eq(traits.status, 'active'))
   const [evidenceCount] = await db.select({ total: count() }).from(evidence).where(eq(evidence.status, 'active'))
   const [relationshipCount] = await db.select({ total: count() }).from(relationships).where(sql`${relationships.status} <> 'archived'`)
+  const [eventCount] = await db.select({ total: count() }).from(eventRecords).where(eq(eventRecords.status, 'active'))
   return {
     students: Number(studentCount?.total ?? 0),
     groups: Number(groupCount?.total ?? 0),
     traits: Number(traitCount?.total ?? 0),
     evidence: Number(evidenceCount?.total ?? 0),
-    relationships: Number(relationshipCount?.total ?? 0)
+    relationships: Number(relationshipCount?.total ?? 0),
+    events: Number(eventCount?.total ?? 0)
   }
 }
 
@@ -671,6 +750,10 @@ async function resolvePlace(db: Database, entityType: string, entityId: string, 
   if (entityType === 'group') {
     const rows = await db.select({ name: groups.name }).from(groups).where(eq(groups.id, entityId)).limit(1)
     return { title: rows[0]?.name ?? fallbackTitle, href: `/groups/${entityId}` }
+  }
+  if (entityType === 'event') {
+    const rows = await db.select({ title: eventRecords.title }).from(eventRecords).where(eq(eventRecords.id, entityId)).limit(1)
+    return { title: rows[0]?.title ?? fallbackTitle, href: `/events/${entityId}` }
   }
   if (entityType === 'relationship') {
     const rows = await db.select({
@@ -751,6 +834,14 @@ async function appendUnloggedActivity(db: Database, covered: Set<string>, events
     updatedAt: relationships.updatedAt
   }).from(relationships).orderBy(desc(relationships.updatedAt)).limit(20)
   for (const row of relationshipRows) await remember(db, events, covered, 'relationship', row, row.status === 'archived')
+
+  const directoryEventRows = await db.select({
+    id: eventRecords.id,
+    status: eventRecords.status,
+    createdAt: eventRecords.createdAt,
+    updatedAt: eventRecords.updatedAt
+  }).from(eventRecords).orderBy(desc(eventRecords.updatedAt)).limit(20)
+  for (const row of directoryEventRows) await remember(db, events, covered, 'event', row, row.status === 'archived')
 
   const membershipRows = await db.select({
     id: groupMemberships.id,

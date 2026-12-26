@@ -9,6 +9,8 @@ import {
   accounts,
   auditEvents,
   consentGrants,
+  eventParticipants,
+  events,
   evidence,
   evidenceAttachments,
   fieldDefinitions,
@@ -1955,6 +1957,126 @@ describe('API workflows', () => {
       const removedArchive = await app.request(`/api/admin/students/${archivedId}`, { method: 'DELETE', headers: auth(admin.token) })
       expect(removedArchive.status).toBe(200)
       expect(await db.select({ id: students.id }).from(students).where(eq(students.id, archivedId))).toHaveLength(0)
+    })
+  })
+
+  it('lets administrators publish events that members can read, search, and not change', async () => {
+    await inTx(async () => {
+      await insertAccount('event-member@northbridge.test', 'member', null)
+      await insertAccount('event-admin@northbridge.test', 'administrator', null)
+      const member = await login('event-member@northbridge.test')
+      const admin = await login('event-admin@northbridge.test')
+      const studentId = await insertStudent('Event Student')
+      const group = await app.request('/api/admin/groups', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({ name: 'Event Group', description: 'Participants' })
+      })
+      const groupId = (await group.json() as { data: { id: string } }).data.id
+      const studentParticipant = crypto.randomUUID()
+      const groupParticipant = crypto.randomUUID()
+      const namedParticipant = crypto.randomUUID()
+      const payload = {
+        title: 'Library assembly',
+        startsAt: '2026-04-02T16:00:00.000Z',
+        endsAt: '2026-04-02T17:00:00.000Z',
+        motivation: 'Record why the assembly happened.',
+        description: 'Students gathered in the library.',
+        participants: [
+          { id: studentParticipant, kind: 'student', studentId, role: 'speaker' },
+          { id: groupParticipant, kind: 'group', groupId, role: 'audience' },
+          { id: namedParticipant, kind: 'named', displayName: 'Guest narrator', role: 'narrator' }
+        ],
+        script: [
+          { id: crypto.randomUUID(), kind: 'action', actorParticipantId: groupParticipant, text: 'The group sits down.' },
+          { id: crypto.randomUUID(), kind: 'dialogue', speakerParticipantId: studentParticipant, line: 'We should begin.' }
+        ]
+      }
+
+      const memberCreate = await app.request('/api/admin/events', {
+        method: 'POST',
+        headers: auth(member.token),
+        body: JSON.stringify(payload)
+      })
+      expect(memberCreate.status).toBe(403)
+      const memberSubmit = await app.request('/api/submissions', {
+        method: 'POST',
+        headers: auth(member.token),
+        body: JSON.stringify({ entityType: 'event', operation: 'create', proposedData: payload })
+      })
+      expect(memberSubmit.status).toBe(403)
+
+      const created = await app.request('/api/admin/events', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify(payload)
+      })
+      const createdBody = await created.json() as { data: { id: string; currentVersion: number; participants: Array<{ kind: string; displayName: string }> } }
+      expect(created.status, JSON.stringify(createdBody)).toBe(200)
+      const eventId = createdBody.data.id
+      expect(createdBody.data.participants.map((item) => item.displayName)).toEqual(['Event Student', 'Event Group', 'Guest narrator'])
+
+      const memberRead = await app.request(`/api/events/${eventId}`, { headers: auth(member.token) })
+      expect(memberRead.status).toBe(200)
+      const listed = await app.request('/api/events?q=Library', { headers: auth(member.token) })
+      const listedBody = await listed.json() as { data: Array<{ id: string }> }
+      expect(listedBody.data.some((item) => item.id === eventId)).toBe(true)
+      const searched = await app.request(`/api/search?q=Library&entityTypes=event&studentId=${studentId}`, { headers: auth(member.token) })
+      const searchedBody = await searched.json() as { data: Array<{ id: string; href: string }> }
+      expect(searchedBody.data.some((item) => item.id === eventId && item.href === `/events/${eventId}`)).toBe(true)
+
+      const stale = await app.request(`/api/admin/events/${eventId}`, {
+        method: 'PATCH',
+        headers: auth(admin.token),
+        body: JSON.stringify({ title: 'Changed title', baseVersion: 0 })
+      })
+      expect(stale.status).toBe(409)
+      const unchanged = await app.request(`/api/events/${eventId}`, { headers: auth(admin.token) })
+      expect((await unchanged.json() as { title: string }).title).toBe('Library assembly')
+
+      const archived = await app.request(`/api/admin/events/${eventId}/archive`, { method: 'POST', headers: auth(admin.token) })
+      expect(archived.status).toBe(200)
+      const hidden = await app.request('/api/events', { headers: auth(member.token) })
+      expect(((await hidden.json() as { data: Array<{ id: string }> }).data).some((item) => item.id === eventId)).toBe(false)
+      const hiddenSearch = await app.request('/api/search?q=Library&entityTypes=event', { headers: auth(member.token) })
+      expect(((await hiddenSearch.json() as { data: Array<{ id: string }> }).data).some((item) => item.id === eventId)).toBe(false)
+
+      const secondStudentParticipant = crypto.randomUUID()
+      const secondGroupParticipant = crypto.randomUUID()
+      const secondNamedParticipant = crypto.randomUUID()
+      const second = await app.request('/api/admin/events', {
+        method: 'POST',
+        headers: auth(admin.token),
+        body: JSON.stringify({
+          ...payload,
+          title: 'Kept after student delete',
+          participants: [
+            { id: secondStudentParticipant, kind: 'student', studentId, role: 'speaker' },
+            { id: secondGroupParticipant, kind: 'group', groupId, role: 'audience' },
+            { id: secondNamedParticipant, kind: 'named', displayName: 'Guest narrator', role: 'narrator' }
+          ],
+          script: [
+            { id: crypto.randomUUID(), kind: 'action', actorParticipantId: secondGroupParticipant, text: 'The group sits down.' },
+            { id: crypto.randomUUID(), kind: 'dialogue', speakerParticipantId: secondStudentParticipant, line: 'We should begin.' }
+          ]
+        })
+      })
+      const secondBody = await second.json() as { data?: { id: string }; message?: string }
+      expect(second.status, JSON.stringify(secondBody)).toBe(200)
+      const secondId = secondBody.data?.id
+      expect(secondId).toBeTruthy()
+      const deletedStudent = await app.request(`/api/admin/students/${studentId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(deletedStudent.status).toBe(200)
+      const kept = await app.request(`/api/events/${secondId}`, { headers: auth(member.token) })
+      const keptBody = await kept.json() as { participants: Array<{ kind: string; displayName: string; studentId: string | null }> }
+      expect(kept.status).toBe(200)
+      expect(keptBody.participants.find((item) => item.displayName === 'Event Student')).toMatchObject({ kind: 'named', studentId: null })
+
+      const deletedEvent = await app.request(`/api/admin/events/${secondId}`, { method: 'DELETE', headers: auth(admin.token) })
+      expect(deletedEvent.status).toBe(200)
+      expect(await db.select({ id: events.id }).from(events).where(eq(events.id, secondId!))).toHaveLength(0)
+      expect(await db.select({ id: eventParticipants.id }).from(eventParticipants).where(eq(eventParticipants.eventId, secondId!))).toHaveLength(0)
+      expect(await db.select({ entityId: searchDocuments.entityId }).from(searchDocuments).where(eq(searchDocuments.entityId, secondId!))).toHaveLength(0)
     })
   })
 })

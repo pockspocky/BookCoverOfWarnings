@@ -15,7 +15,7 @@ import { stripPrivate } from '../privacy/strip'
 import { iso, newId } from '../util'
 import { writeAudit } from './records'
 
-const versioned = new Set(['student', 'trait', 'group', 'relationship'])
+const versioned = new Set(['student', 'trait', 'group', 'relationship', 'event'])
 
 function present(row: SubmissionRow): Submission {
   return {
